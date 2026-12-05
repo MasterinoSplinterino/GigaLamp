@@ -1,0 +1,457 @@
+#include "scenes.h"
+#include "web.h"
+#include "hub.h"
+#include "ota.h"
+
+#include <charconv>
+#include <cstdio>
+#include <optional>
+#include <string_view>
+
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_check.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "led_strip.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+namespace {
+
+using lamp::Effect;
+using lamp::MatrixSize;
+using lamp::Scene;
+
+constexpr int64_t kFrameIntervalUs = 1'000'000 / 30;
+constexpr uint32_t kFireSeed = 1723;
+constexpr int kMaxTimerSeconds = 24 * 60 * 60;
+constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
+constexpr char kHelp[] = "Commands: timer [seconds], interlude, perlin, gradient, color, pulse, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, wifi, join <JSON>, help";
+constexpr char kSettingsNamespace[] = "lamp";
+constexpr char kMatrixSizeKey[] = "matrix_side";
+constexpr char kBrightnessKey[] = "brightness";
+constexpr char kPaletteKey[] = "palette";
+lamp::Playback playback{{Effect::Gradient, 0}};
+MatrixSize matrixSize = MatrixSize::Side16;
+uint8_t brightness = kDefaultBrightness;
+uint32_t activeColor = lamp::kDefaultColor;
+SemaphoreHandle_t stateMutex;
+std::optional<HubShow> pendingShow;
+HubRevision receivedRevision{};
+HubRevision displayedRevision{};
+uint64_t lastHubContactMs = 0;
+bool serialFrameRequested = false;
+
+struct StateLock {
+    StateLock() { xSemaphoreTake(stateMutex, portMAX_DELAY); }
+    ~StateLock() { xSemaphoreGive(stateMutex); }
+    StateLock(const StateLock&) = delete;
+    StateLock& operator=(const StateLock&) = delete;
+};
+
+constexpr lamp::MatrixLayout kLayout{
+#ifdef CONFIG_LAMP_SERPENTINE
+    .serpentine = true,
+#else
+    .serpentine = false,
+#endif
+#ifdef CONFIG_LAMP_COLUMN_MAJOR
+    .columnMajor = true,
+#else
+    .columnMajor = false,
+#endif
+#ifdef CONFIG_LAMP_FLIP_X
+    .flipX = true,
+#else
+    .flipX = false,
+#endif
+#ifdef CONFIG_LAMP_FLIP_Y
+    .flipY = true,
+#else
+    .flipY = false,
+#endif
+};
+
+MatrixSize loadMatrixSize() {
+    uint8_t side = lamp::kMaxSide;
+    esp_err_t error = nvs_flash_init();
+    if (error == ESP_OK) {
+        nvs_handle_t handle;
+        error = nvs_open(kSettingsNamespace, NVS_READONLY, &handle);
+        if (error == ESP_OK) {
+            error = nvs_get_u8(handle, kMatrixSizeKey, &side);
+            nvs_close(handle);
+        }
+    }
+    if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) {
+        std::printf("Matrix setting unavailable (%s)\n", esp_err_to_name(error));
+    }
+    return error == ESP_OK && side == lamp::sideLength(MatrixSize::Side8)
+        ? MatrixSize::Side8 : MatrixSize::Side16;
+}
+
+void loadBrightness() {
+    nvs_handle_t handle;
+    auto error = nvs_open(kSettingsNamespace, NVS_READONLY, &handle);
+    if (error == ESP_OK) {
+        error = nvs_get_u8(handle, kBrightnessKey, &brightness);
+        nvs_close(handle);
+    }
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        brightness = kDefaultBrightness;
+    } else if (error != ESP_OK) {
+        std::printf("Brightness setting unavailable (%s)\n", esp_err_to_name(error));
+        brightness = kDefaultBrightness;
+    }
+    if (brightness == 0) brightness = kDefaultBrightness;
+}
+
+esp_err_t saveMatrixSize(MatrixSize size) {
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(kSettingsNamespace, NVS_READWRITE, &handle);
+    if (error != ESP_OK) return error;
+    error = nvs_set_u8(handle, kMatrixSizeKey, lamp::sideLength(size));
+    if (error == ESP_OK) error = nvs_commit(handle);
+    nvs_close(handle);
+    return error;
+}
+
+void loadPalette() {
+    nvs_handle_t handle;
+    auto error = nvs_open(kSettingsNamespace, NVS_READONLY, &handle);
+    uint32_t saved = lamp::kDefaultColor;
+    if (error == ESP_OK) {
+        error = nvs_get_u32(handle, kPaletteKey, &saved);
+        nvs_close(handle);
+    }
+    if (error == ESP_OK) {
+        char formatted[16]{};
+        lamp::formatColor(saved, formatted);
+        uint32_t validated = lamp::kDefaultColor;
+        activeColor = lamp::parseColor(formatted, validated) ? validated : lamp::kDefaultColor;
+    } else {
+        activeColor = lamp::kDefaultColor;
+    }
+}
+
+esp_err_t savePalette(uint32_t value) {
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(kSettingsNamespace, NVS_READWRITE, &handle);
+    if (error != ESP_OK) return error;
+    error = nvs_set_u32(handle, kPaletteKey, value);
+    if (error == ESP_OK) error = nvs_commit(handle);
+    nvs_close(handle);
+    return error;
+}
+
+esp_err_t saveBrightness(uint8_t value) {
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(kSettingsNamespace, NVS_READWRITE, &handle);
+    if (error != ESP_OK) return error;
+    error = nvs_set_u8(handle, kBrightnessKey, value);
+    if (error == ESP_OK) error = nvs_commit(handle);
+    nvs_close(handle);
+    return error;
+}
+
+void printMatrixSize(MatrixSize size) {
+    unsigned side = lamp::sideLength(size);
+    std::printf("Matrix %ux%u\n", side, side);
+}
+
+const char* applyCommand(std::string_view command) {
+    StateLock lock;
+    if (command.starts_with("matrix ")) {
+        const auto value = command.substr(7);
+        MatrixSize selected;
+        if (value == "8x8" || value == "8") {
+            selected = MatrixSize::Side8;
+        } else if (value == "16x16" || value == "16") {
+            selected = MatrixSize::Side16;
+        } else {
+            return "Use matrix 8x8 or matrix 16x16";
+        }
+        if (selected != matrixSize) {
+            const auto error = saveMatrixSize(selected);
+            if (error != ESP_OK) {
+                return "Could not save matrix size";
+            }
+            matrixSize = selected;
+        }
+        return nullptr;
+    }
+    if (command.starts_with("brightness ")) {
+        const auto value = command.substr(11);
+        int selected = 0;
+        auto result = std::from_chars(value.data(), value.data() + value.size(), selected);
+        if (result.ec != std::errc{} || result.ptr != value.data() + value.size()
+            || selected < 1 || selected > 255) {
+            return "Brightness range: 1 to 255";
+        }
+        if (clockMs() - lastHubContactMs < 3500) return "Change brightness from the hub";
+        if (selected != brightness) {
+            const auto error = saveBrightness(static_cast<uint8_t>(selected));
+            if (error != ESP_OK) return "Could not save brightness";
+            brightness = selected;
+        }
+        return nullptr;
+    }
+
+    if (command.starts_with("palette ")) {
+        const auto value = command.substr(8);
+        uint32_t selected = lamp::kDefaultColor;
+        if (!lamp::parseColor(value, selected)) {
+            return "Unknown palette";
+        }
+        if (clockMs() - lastHubContactMs < 3500) return "Change palette from the hub";
+        if (selected != activeColor) {
+            const auto error = savePalette(selected);
+            if (error != ESP_OK) return "Could not save palette";
+            activeColor = selected;
+        }
+        playback.base.color = activeColor;
+        playback.interlude.color = activeColor;
+        return nullptr;
+    }
+
+    const auto now = clockMs();
+    if (now - lastHubContactMs < 3500) return "Change scenes from the hub";
+    uint32_t durationMs = lamp::kDefaultTimerMs;
+    Effect effect;
+    if (command == "timer" || command.starts_with("timer ")) {
+        effect = Effect::FireTimer;
+        if (command != "timer") {
+            std::string_view value = command.substr(6);
+            int seconds = 0;
+            auto end = value.data() + value.size();
+            auto result = std::from_chars(value.data(), end, seconds);
+            if (result.ec != std::errc{} || result.ptr != end || seconds < 1 || seconds > kMaxTimerSeconds) {
+                return "Timer range: 1 to 86400 seconds";
+            }
+            durationMs = seconds * 1000;
+        }
+    } else if (!lamp::parseEffect(command, effect)) {
+        return "Unknown command";
+    }
+    const auto seed = effect == Effect::Interlude ? static_cast<uint32_t>(now) : kFireSeed;
+    playback.start({effect, now, durationMs, seed, activeColor});
+    pendingShow.reset();
+    receivedRevision = {};
+    displayedRevision = {};
+    return nullptr;
+}
+
+void receiveHubShow(const HubShow& show) {
+    StateLock lock;
+    lastHubContactMs = clockMs();
+    if (show.revision == receivedRevision) return;
+    receivedRevision = show.revision;
+    pendingShow = show;
+}
+
+HubAck getHubAck() {
+    StateLock lock;
+    return {displayedRevision, matrixSize};
+}
+
+WebStatus getStatus() {
+    StateLock lock;
+    const auto now = clockMs();
+    const auto visible = playback.visibleScene(now);
+    return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor};
+}
+
+void handleSerial(std::string_view command) {
+    if (command == "help") {
+        std::puts(kHelp);
+    } else if (command == "wifi") {
+        printWebPanelInfo();
+    } else if (command == "matrix") {
+        printMatrixSize(getStatus().matrixSize);
+    } else if (command == "brightness") {
+        std::printf("Brightness %u\n", unsigned(brightness));
+    } else if (command == "palette") {
+        char formatted[16]{};
+        lamp::formatColor(activeColor, formatted);
+        std::printf("Palette %s\n", formatted);
+    } else if (command == "status") {
+        printHubStatus();
+    } else if (command == "frame") {
+        serialFrameRequested = true;
+    } else if (command.starts_with("join ")) {
+        const auto error = saveHubSettings(command.substr(5));
+        if (error == ESP_OK) {
+            std::puts("Join saved");
+            std::fflush(stdout);
+            usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(250));
+            vTaskDelay(pdMS_TO_TICKS(150));
+            esp_restart();
+        } else {
+            std::printf("Join error (%s)\n", esp_err_to_name(error));
+        }
+    } else if (const auto* error = applyCommand(command)) {
+        std::puts(error);
+    } else {
+        std::printf("OK %.*s\n", static_cast<int>(command.size()), command.data());
+    }
+}
+
+void pollCommands() {
+    static char line[512];
+    static std::size_t length = 0;
+    static bool tooLong = false;
+    char input[48];
+    int bytes = usb_serial_jtag_read_bytes(input, sizeof(input), 0);
+    for (int i = 0; i < bytes; ++i) {
+        if (input[i] == '\r' || input[i] == '\n') {
+            if (tooLong) std::puts("Command too long");
+            else if (length != 0) handleSerial({line, length});
+            length = 0;
+            tooLong = false;
+        } else if (length < sizeof(line)) {
+            line[length++] = input[i];
+        } else {
+            tooLong = true;
+        }
+    }
+}
+
+led_strip_handle_t startMatrix() {
+    led_strip_config_t strip{};
+    strip.strip_gpio_num = CONFIG_LAMP_DATA_GPIO;
+    strip.max_leds = lamp::kMaxPixelCount;
+    strip.led_model = LED_MODEL_WS2812;
+    strip.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
+
+    led_strip_spi_config_t spi{};
+    spi.clk_src = SPI_CLK_SRC_DEFAULT;
+    spi.spi_bus = SPI2_HOST;
+    spi.flags.with_dma = true;
+
+    led_strip_handle_t matrix = nullptr;
+    ESP_ERROR_CHECK(led_strip_new_spi_device(&strip, &spi, &matrix));
+    ESP_ERROR_CHECK(led_strip_clear(matrix));
+    return matrix;
+}
+
+uint8_t limitBrightness(uint8_t channel, uint8_t level) {
+    return (channel * level + 127) / 255;
+}
+
+void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level) {
+    const auto side = lamp::sideLength(size);
+    for (std::size_t y = 0; y < side; ++y) {
+        for (std::size_t x = 0; x < side; ++x) {
+            auto pixel = frame[y * side + x];
+            ESP_ERROR_CHECK(led_strip_set_pixel(matrix, kLayout.ledIndex(x, y, size), limitBrightness(pixel.r, level),
+                                                limitBrightness(pixel.g, level), limitBrightness(pixel.b, level)));
+        }
+    }
+    ESP_ERROR_CHECK(led_strip_refresh(matrix));
+}
+
+void reportFrame(const lamp::Frame& frame, const WebStatus& state) {
+    static char pixels[lamp::kMaxPixelCount * 6 + 1];
+    constexpr char hex[] = "0123456789abcdef";
+    char* out = pixels;
+    const unsigned side = lamp::sideLength(state.matrixSize);
+    for (unsigned i = 0; i < side * side; ++i) {
+        const auto pixel = frame[i];
+        for (auto channel : {pixel.r, pixel.g, pixel.b}) {
+            *out++ = hex[channel >> 4];
+            *out++ = hex[channel & 15];
+        }
+    }
+    *out = '\0';
+    char palette[16]{};
+    lamp::formatColor(state.color, palette);
+    std::printf("{\"effect\":\"%s\",\"matrix\":%u,\"remainingMs\":%lu,\"brightness\":%u,\"palette\":\"%s\",\"pixels\":\"",
+                lamp::effectName(state.effect), side, static_cast<unsigned long>(state.remainingMs), unsigned(state.brightness), palette);
+    std::fputs(pixels, stdout);
+    std::puts("\"}");
+}
+
+}  // namespace
+
+extern "C" void app_main() {
+    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
+    usb_serial_jtag_vfs_use_driver();
+
+    matrixSize = loadMatrixSize();
+    loadBrightness();
+    loadPalette();
+    stateMutex = xSemaphoreCreateMutex();
+    ESP_ERROR_CHECK(stateMutex ? ESP_OK : ESP_ERR_NO_MEM);
+    auto matrix = startMatrix();
+    printMatrixSize(matrixSize);
+    std::puts(kHelp);
+
+    playback.start({Effect::Gradient, clockMs(), lamp::kDefaultTimerMs, kFireSeed, activeColor});
+    static WebControl web{applyCommand, getStatus};
+    auto error = startWebPanel(web);
+    if (error == ESP_OK) {
+        printWebPanelInfo();
+        static HubControl hub{receiveHubShow, getHubAck};
+        error = startHubClient(hub);
+        if (error != ESP_OK) std::printf("Hub client unavailable (%s)\n", esp_err_to_name(error));
+    } else {
+        std::printf("Web panel unavailable (%s)\n", esp_err_to_name(error));
+    }
+
+    lamp::Frame frame{};
+    auto previousSize = getStatus().matrixSize;
+    int64_t nextFrameUs = esp_timer_get_time();
+    for (;;) {
+        pollCommands();
+        int64_t nowUs = esp_timer_get_time();
+        if (nowUs >= nextFrameUs) {
+            Scene scene;
+            MatrixSize size;
+            uint64_t frameMs;
+            uint32_t remainingMs = 0;
+            uint8_t frameBrightness;
+            HubRevision frameRevision{};
+            {
+                StateLock lock;
+                nowUs = esp_timer_get_time();
+                frameMs = kLocalClockOriginMs + nowUs / 1000;
+                if (pendingShow && frameMs >= pendingShow->applyAtMs) {
+                    playback = pendingShow->playback;
+                    brightness = pendingShow->brightness;
+                    activeColor = playback.base.color;
+                    frameRevision = pendingShow->revision;
+                    pendingShow.reset();
+                }
+                scene = playback.visibleScene(frameMs);
+                size = matrixSize;
+                frameBrightness = brightness;
+                if (serialFrameRequested) remainingMs = playback.remainingMs(frameMs);
+            }
+            if (previousSize == MatrixSize::Side16 && size == MatrixSize::Side8) {
+                // Clear LEDs 64–255 left by the previous layout before the next 8×8 frame.
+                ESP_ERROR_CHECK(led_strip_clear(matrix));
+            }
+            lamp::renderScene(scene, frameMs, size, frame);
+            showFrame(matrix, frame, size, frameBrightness);
+            if (serialFrameRequested) {
+                serialFrameRequested = false;
+                reportFrame(frame, {scene.effect, size, remainingMs, frameBrightness, scene.color});
+            }
+            if (frameRevision.number != 0) {
+                StateLock lock;
+                displayedRevision = frameRevision;
+            }
+            previousSize = size;
+            if (!updateBootConfirmed()) checkUpdateBoot(getHubAck().revision.number != 0);
+            nextFrameUs += kFrameIntervalUs;
+            if (nextFrameUs <= nowUs) nextFrameUs = nowUs + kFrameIntervalUs;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}

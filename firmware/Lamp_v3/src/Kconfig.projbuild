@@ -1,0 +1,29 @@
+menu "Lamp v3"
+
+config LAMP_DATA_GPIO
+    int "Matrix data GPIO"
+    range 0 21
+    default 3
+
+config LAMP_BRIGHTNESS
+    int "Default brightness (1–255)"
+    range 1 255
+    default 64
+
+config LAMP_SERPENTINE
+    bool "Serpentine wiring"
+    default y
+
+config LAMP_COLUMN_MAJOR
+    bool "Wire runs along columns first"
+    default n
+
+config LAMP_FLIP_X
+    bool "Reverse rotation direction"
+    default n
+
+config LAMP_FLIP_Y
+    bool "Flip matrix vertically"
+    default n
+
+endmenu

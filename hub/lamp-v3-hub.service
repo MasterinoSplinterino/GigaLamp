@@ -1,0 +1,17 @@
+[Unit]
+Description=Lamp v3 Controlling Hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lamp-v3
+ExecStart=/usr/bin/node /opt/lamp-v3/hub/server.mjs
+Restart=always
+RestartSec=2
+Environment=LAMP_HUB_PORT=8766
+Environment=LAMP_HUB_CONFIG=/var/lib/lamp-v3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamp v3 — Добавить лампу</title>
+<style>
+body { background:#f5efe5; color:#241a37; font:16px/1.5 system-ui,sans-serif; margin:0; }
+main { max-width:32rem; margin:0 auto; padding:2rem 1rem; }
+a { color:#502681; }
+h1 { line-height:1.04; letter-spacing:-.05em; }
+form,label { display:grid; gap:.45rem; }
+form { gap:1rem; background:#e5dcf2; border-radius:12px; padding:1.2rem; }
+input,button { font:inherit; border:1px solid #a798ae; background:#fffaf3; color:inherit; padding:.7rem; border-radius:6px; min-width:0; }
+button { background:#502681; color:#fff; font-weight:650; cursor:pointer; }
+button:disabled { opacity:.65; }
+:focus-visible { outline:3px solid #7851b5; outline-offset:3px; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">К пульту</a>
+  <h1>Добавить лампу</h1>
+  <p>Подключите XIAO по USB и укажите Wi‑Fi 2,4 ГГц, к которому подключён Mac.</p>
+  <form id="setup">
+    <label>Имя сети<input name="ssid" maxlength="32" required autocomplete="off"></label>
+    <label>Пароль Wi‑Fi<input name="password" maxlength="64" type="password" autocomplete="off"></label>
+    <button>Подключить лампу</button>
+  </form>
+  <p id="result" role="status"></p>
+  <p id="lamps" role="status"></p>
+</main>
+<script>
+const form = document.querySelector("#setup");
+const result = document.querySelector("#result");
+const button = form.querySelector("button");
+const lamps = document.querySelector("#lamps");
+async function updateLamps() {
+  try {
+    const response = await fetch("/api/status", {cache:"no-store"});
+    if (!response.ok) throw new Error();
+    const {online, applied} = await response.json();
+    lamps.textContent = online ? "Ламп на связи: " + online + ". Подтвердили сцену: " + applied + "."
+                               : "Хаб запущен. Подключённых по Wi-Fi ламп пока нет.";
+  } catch {
+    lamps.textContent = "Нет связи с хабом на Mac.";
+  } finally {
+    setTimeout(updateLamps, 1500);
+  }
+}
+updateLamps();
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  button.disabled = true;
+  result.textContent = "Передаю настройки по USB…";
+  try {
+    const response = await fetch("/setup", {
+      method:"POST",
+      headers:{"X-Lamp-Panel":"1"},
+      body:JSON.stringify(Object.fromEntries(new FormData(form)))
+    });
+    result.textContent = await response.text();
+    if (response.ok) form.elements.password.value = "";
+  } catch {
+    result.textContent = "Откройте пульт на Mac и повторите привязку.";
+  } finally { button.disabled = false; }
+});
+</script>
+</body>
+</html>

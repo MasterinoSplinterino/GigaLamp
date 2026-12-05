@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Просмотр анимаций · Lamp v3</title>
+<style>
+:root{color-scheme:light;font:16px/1.45 system-ui,sans-serif;color:#241a37;background:#f5efe5}
+*{box-sizing:border-box}main{max-width:760px;margin:auto;padding:28px clamp(16px,5vw,40px)}a{color:#502681}
+h1{font-size:clamp(2rem,6vw,3.8rem);letter-spacing:-.055em;line-height:1.04;margin:.5em 0}
+.stage{display:grid;place-items:center;min-height:230px;background:#231637;border-radius:20px;padding:20px}
+canvas{width:min(100%,310px);aspect-ratio:1;image-rendering:pixelated}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+.palettes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
+.swatch{width:32px;height:32px;padding:0;border-radius:50%;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+.swatch[aria-pressed="true"]{border-color:#241a37;box-shadow:0 0 0 2px #f5efe5,0 0 0 4px #502681}
+.custom{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 5px;border:1px solid #aa9cb8;border-radius:999px;background:#fffaf3;font-size:.85rem;cursor:pointer}
+.custom[data-active="true"]{border-color:#502681;background:#e5dcf2}
+.custom input{width:24px;height:24px;padding:0;border:0;background:transparent;cursor:pointer}
+#pin-label{display:flex;gap:6px;align-items:center;margin-bottom:12px}#pin-label[hidden]{display:none}#pin{width:18px;height:18px}
+label{display:grid;gap:4px;font-size:.88rem}select,button{font:inherit;padding:9px 13px;border:1px solid #aa9cb8;border-radius:7px;background:#fffaf3;color:inherit}
+button{cursor:pointer;background:#502681;color:white}input{accent-color:#502681;width:100%}output{font-variant-numeric:tabular-nums}p{min-height:1.5em}
+:focus-visible{outline:3px solid #8356b6;outline-offset:3px}
+</style></head><body><main>
+<a href="/">К пульту</a><h1>Просмотр анимаций</h1>
+<div class="stage"><canvas width="256" height="256" aria-label="Анимация матрицы"></canvas></div>
+<div class="controls"><label>Анимация<select id="scene">
+<option value="timer">Огонь · 50 секунд</option><option value="siren">Красно-синяя сирена</option><option value="interlude">Перебивка</option>
+<option value="pulse">Пульсация (1 цвет · 3 с)</option><option value="gradient">Градиент</option><option value="color">Смена цвета</option><option value="perlin">Шум Перлина</option>
+<optgroup label="Банк анимаций"><option value="comets">Кометы</option><option value="rain">Световой дождь</option><option value="helix">Двойная спираль</option><option value="confetti">Конфетти</option><option value="particles">Частицы</option><option value="vortex">Смерч</option><option value="lava">Лава</option></optgroup>
+</select></label><label>Матрица<select id="side"><option value="16">16×16</option><option value="8">8×8</option></select></label>
+<button id="play">Пауза</button></div>
+<div class="palettes" id="palettes" aria-label="Цвет анимаций"><label class="custom" id="custom-wrap"><input type="color" id="custom-color" value="#0072ff"><span>Свой</span></label></div>
+<label id="pin-label" hidden><input type="checkbox" id="pin"> На пульте</label>
+<label>Позиция <input id="seek" type="range" min="0" max="0" value="0" step="1"></label>
+<output id="time"></output><p id="status" role="status"></p></main>
+<script>
+const byId=id=>document.getElementById(id);
+const scene=byId("scene"), side=byId("side"), seek=byId("seek"), play=byId("play");
+const ctx=document.querySelector("canvas").getContext("2d");
+const params=new URLSearchParams(location.search);
+const requested=params.get("scene");
+if ([...scene.options].some(o=>o.value===requested)) scene.value=requested;
+const paletteDefs=[
+  ["blue","Синий","linear-gradient(135deg,#0624b2,#0072ff 52%,#22d4ff)"],
+  ["cyan","Бирюза","linear-gradient(135deg,#004a80,#00b9d2 55%,#5cf5dd)"],
+  ["violet","Фиолетовый","linear-gradient(135deg,#440ca8,#941cff 55%,#e456ff)"],
+  ["sunset","Закат","linear-gradient(135deg,#600ea8,#d6226c 52%,#ff9824)"],
+  ["gold","Золотой","linear-gradient(135deg,#843400,#f58e04 55%,#ffe266)"],
+  ["red","Красный","linear-gradient(135deg,#84060e,#f2120e 55%,#ff6b2b)"],
+  ["emerald","Изумруд","linear-gradient(135deg,#046c2e,#00cc60 55%,#7afaa8)"],
+  ["rainbow","Спектр","conic-gradient(#ff3b30,#ff9500,#ffcc00,#34c759,#00c7be,#007aff,#af52de,#ff3b30)"]
+];
+let palette=params.get("palette")||"blue";
+if(!paletteDefs.some(p=>p[0]===palette)&&!/^#[0-9a-f]{6}$/i.test(palette))palette="blue";
+palette=palette.toLowerCase();
+const palBox=byId("palettes"), customWrap=byId("custom-wrap"), customColor=byId("custom-color");
+const swatchBtns=[];
+function syncPaletteUI(){
+  for(const b of swatchBtns)b.setAttribute("aria-pressed",b.dataset.palette===palette?"true":"false");
+  customWrap.dataset.active=palette.startsWith("#")?"true":"false";
+  if(palette.startsWith("#"))customColor.value=palette;
+}
+for(const [id,title,bg] of paletteDefs){
+  const b=document.createElement("button");b.type="button";b.className="swatch";b.style.background=bg;b.title=title;b.dataset.palette=id;
+  b.onclick=()=>{palette=id;syncPaletteUI();load();};
+  palBox.insertBefore(b,customWrap);swatchBtns.push(b);
+}
+customColor.onchange=()=>{palette=customColor.value.toLowerCase();syncPaletteUI();load();};
+syncPaletteUI();
+let bytes, serial=0, origin=0, last=-1, running=!matchMedia("(prefers-reduced-motion: reduce)").matches;
+function favorites(){
+  try {const ids=JSON.parse(localStorage.getItem("lamp-v3.bank")||"[]");return new Set(Array.isArray(ids)?ids:[]);}
+  catch {return new Set();}
+}
+function syncPin(){
+  byId("pin-label").hidden=scene.selectedOptions[0].parentElement.tagName!=="OPTGROUP";
+  byId("pin").checked=favorites().has(scene.value);
+}
+byId("pin").onchange=()=>{
+  const ids=favorites();
+  if(byId("pin").checked)ids.add(scene.value);else ids.delete(scene.value);
+  try {localStorage.setItem("lamp-v3.bank",JSON.stringify([...ids]));} catch {}
+};
+window.addEventListener("storage",syncPin);
+function label(){ play.textContent=running?"Пауза":"Продолжить"; }
+function paint(){
+  if(!bytes)return;
+  const n=Number(side.value), span=Number(seek.max)+1;
+  const index=running?Math.floor((performance.now()-origin)/50)%span:Number(seek.value);
+  if(last===index)return;
+  last=index;seek.value=index;
+  let unit=256/n;
+  ctx.fillStyle="#1e1528";ctx.fillRect(0,0,256,256);
+  for(let i=0;i<n*n;i++){
+    const k=(index*n*n+i)*3;ctx.fillStyle="rgb("+bytes[k]+","+bytes[k+1]+","+bytes[k+2]+")";
+    ctx.fillRect((i%n)*unit,(n-1-Math.floor(i/n))*unit,unit-1,unit-1);
+  }
+  const elapsed=index*.05;
+  byId("time").textContent=scene.value==="timer"?(elapsed<50?"До сирены "+Math.ceil(50-elapsed)+" с":"Сирена"):(elapsed.toFixed(1)+" с");
+}
+async function load(){
+  syncPin();
+  const rev=++serial;bytes=null;ctx.clearRect(0,0,256,256);seek.disabled=play.disabled=true;byId("time").textContent="";byId("status").textContent="Загружаю кадры…";
+  try{
+    const r=await fetch("/preview/frames/"+scene.value+"/"+side.value+"?palette="+encodeURIComponent(palette));if(!r.ok)throw Error();
+    const data=new Uint8Array(await r.arrayBuffer());if(rev!==serial)return;
+    const frames=data.length/(Number(side.value)**2*3);if(!Number.isInteger(frames)||!frames)throw Error();
+    bytes=data;seek.max=frames-1;seek.value=0;last=-1;origin=performance.now();byId("status").textContent="";seek.disabled=play.disabled=false;paint();
+  }catch{if(rev===serial)byId("status").textContent="Не удалось загрузить кадры. Обновите страницу.";}
+}
+seek.oninput=()=>{origin=performance.now()-Number(seek.value)*50;paint();};
+play.onclick=()=>{running=!running;origin=performance.now()-Number(seek.value)*50;label();paint();};
+scene.onchange=side.onchange=load;label();load();setInterval(()=>{if(!document.hidden)paint();},50);
+</script></body></html>

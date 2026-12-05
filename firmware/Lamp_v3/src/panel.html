@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5efe5">
+<title>Lamp v3 — Пульт</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f5efe5;
+  --ink: #241a37;
+  --quiet: #665b70;
+  --line: #c9becd;
+  --soft: #e5dcf2;
+  --purple: #502681;
+  --white: #fffaf3;
+  font: 16px/1.45 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+main { max-width: 930px; margin: auto; padding: 28px clamp(16px, 5vw, 42px) 36px; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 19px; }
+h1 { margin: 0; font-size: clamp(2.2rem, 6vw, 3.9rem); line-height: 1; letter-spacing: -.08em; }
+h2 { font-size: 1.12rem; margin: 0 0 10px; }
+p { margin: 0; }
+.status { color: var(--quiet); font-size: .85rem; display: inline-flex; gap: 7px; align-items: center; padding-top: 6px; white-space: nowrap; }
+.status::before { content: ""; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
+.status[data-online="true"]::before { color: #397755; background: currentColor; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr); gap: 24px; align-items: start; }
+.lamp {
+  min-width: 0; background: #231637; color: var(--white); border-radius: 32px 32px 10px 10px;
+  padding: clamp(18px, 4vw, 28px); display: grid; gap: 14px; align-content: space-between;
+}
+.lamp-visual { display: flex; justify-content: center; align-items: center; min-height: 195px; }
+canvas { width: min(85%, 205px); max-height: 225px; height: auto; image-rendering: pixelated; }
+.scene { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; border-top: 1px solid #6c567d; padding-top: 13px; }
+.scene p { color: #d7c6e7; font-size: .8rem; }
+#effect { font-size: 1.16rem; font-weight: 720; }
+#count { font: 690 1.8rem/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.controls { display: grid; gap: 12px; }
+.timer { background: var(--soft); border-radius: 12px; padding: 16px; }
+.timer form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: end; gap: 9px; }
+label { display: grid; gap: 4px; color: var(--quiet); font-size: .78rem; font-weight: 600; }
+input, button { font: inherit; min-height: 47px; border-radius: 7px; }
+input { width: 100%; padding: 8px 10px; color: var(--ink); background: var(--white); border: 1px solid #a798ae; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--white); color: var(--ink); padding: 8px 9px; font-size: .91rem; font-weight: 650; }
+button:hover { border-color: var(--purple); }
+button[aria-pressed="true"] { border-color: var(--purple); background: var(--soft); box-shadow: inset 0 0 0 1px var(--purple); }
+:focus-visible { outline: 3px solid #7851b5; outline-offset: 3px; }
+.run { background: var(--purple); color: white; border-color: var(--purple); }
+.run:hover { background: #3c1b65; }
+.scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.scenes button:first-child { background: #f9ddb6; border-color: #b98d55; }
+.scenes button:first-child[aria-pressed="true"] { border-color: var(--purple); }
+.brightness { border-top: 1px solid var(--line); padding-top: 11px; }
+.palette-box { border-top: 1px solid var(--line); padding-top: 11px; display: grid; gap: 8px; }
+.palette-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.palette-head h2 { margin: 0; }
+#palette-name { color: var(--quiet); font-size: .82rem; }
+.swatches { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.swatch { min-height: 36px; width: 36px; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--purple); }
+.custom-swatch { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; font-weight: 600; color: var(--ink); padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); cursor: pointer; min-height: 36px; }
+.custom-swatch[data-active="true"] { border-color: var(--purple); background: var(--soft); }
+.custom-swatch input { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.brightness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brightness h2 { margin: 0; }
+#brightness-value { color: var(--quiet); font-variant-numeric: tabular-nums; }
+#brightness { min-height: 30px; padding: 0; border: 0; background: transparent; accent-color: var(--purple); }
+.settings { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 11px; }
+.settings h2 { margin: 0; }
+.settings[hidden] { display: none; }
+.sizes { display: flex; gap: 6px; }
+.sizes button { min-width: 64px; }
+#notice { min-height: 1.4em; color: #8d3225; font-size: .88rem; }
+@media (max-width: 670px) {
+  main { padding-top: 17px; }
+  header { margin-bottom: 12px; }
+  .grid { grid-template-columns: 1fr; gap: 12px; }
+  .lamp { grid-template-columns: 92px minmax(0,1fr); align-items: center; padding: 10px 15px; border-radius: 15px 15px 8px 8px; gap: 14px; }
+  .lamp-visual { min-height: 77px; }
+  canvas { width: 100%; }
+  .scene { border-top: 0; border-left: 1px solid #6c567d; padding: 0 0 0 13px; flex-wrap: wrap; align-content: center; row-gap: 5px; }
+  .controls { gap: 9px; }
+  .timer { padding: 12px; }
+}
+</style>
+<style>
+.panel-links { display:flex; flex-wrap:wrap; gap:1rem; margin-bottom:1rem; }
+.panel-links:empty, .panel-links[hidden], [hidden] { display:none !important; }
+.panel-links a, #pair, summary { color:var(--purple); font-weight:650; }
+.bank { border-block:1px solid var(--line); padding-block:8px; }
+.bank summary { padding:7px 0; cursor:pointer; }
+.bank-row { display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; gap:10px; padding:6px 0; }
+.bank-row button { text-align:left; }
+.bank-row label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.bank-row input { width:18px; height:18px; min-height:0; accent-color:var(--purple); }
+.bank-row small { display:block; font-size:.75rem; color:var(--quiet); font-weight:400; }
+.presets { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.presets button { min-height:34px; padding:4px 10px; font-size:.82rem; font-weight:600; flex:1 1 auto; }
+.fleet { border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; }
+#fleet-list { display:grid; gap:6px; }
+.fleet-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.fleet-head h2 { margin:0; }
+.lan-url { font-size:.8rem; color:var(--quiet); word-break:break-all; }
+.lamp-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--white); }
+.lamp-slot { min-width:28px; height:28px; border-radius:7px; background:var(--soft); color:var(--purple); font-weight:750; font-size:.82rem; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
+.lamp-meta { min-width:0; }
+.lamp-name { font-weight:650; font-size:.9rem; display:flex; align-items:center; gap:6px; }
+.dot { width:8px; height:8px; border-radius:50%; background:#a798ae; flex:none; }
+.dot.on { background:#397755; }
+.lamp-sub { font-size:.75rem; color:var(--quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lamp-actions { display:flex; gap:5px; }
+.lamp-actions button { min-height:34px; padding:4px 9px; font-size:.8rem; }
+.lamp-actions button.finding { background:var(--purple); color:#fff; border-color:var(--purple); }
+button:disabled { opacity:.55; cursor:default; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lamp v3</h1>
+    <p class="status" id="status" role="status">Подключение…</p>
+  </header>
+  <nav class="panel-links" id="panel-links" aria-label="Режим управления" hidden><a href="/preview/">Просмотр на Mac</a><a id="transport-link" href="/usb/">Проверить лампу по USB</a><a id="sim-link" href="http://127.0.0.1:8767/" target="_blank" rel="noopener">Симуляция 10 ламп</a></nav>
+  <div class="grid">
+    <section class="lamp" aria-label="Текущая сцена">
+      <div class="lamp-visual"><canvas id="pixels" width="100" height="100" aria-hidden="true"></canvas></div>
+      <div class="scene">
+        <div><p>На лампе</p><div id="effect">—</div></div>
+        <div id="count" aria-label="Остаток времени" hidden></div>
+      </div>
+    </section>
+    <section class="controls" aria-label="Управление лампой">
+      <div class="timer">
+        <h2>Голубой огонь</h2>
+        <form id="timer">
+          <label>Длительность, минуты<input id="minutes" type="number" inputmode="decimal" min="0.02" max="1440" step="any" value="5" required></label>
+          <button type="submit" class="run">Запустить</button>
+        </form>
+        <div class="presets" aria-label="Быстрый таймер">
+          <button type="button" data-timer="60">1 мин</button>
+          <button type="button" data-timer="180">3 мин</button>
+          <button type="button" data-timer="300">5 мин</button>
+          <button type="button" data-timer="600">10 мин</button>
+        </div>
+      </div>
+      <div class="scenes">
+        <button data-command="interlude" aria-pressed="false">Перебивка</button>
+        <button data-command="siren" aria-pressed="false">Сирена</button>
+        <button data-command="pulse" aria-pressed="false">Пульсация</button>
+        <button data-command="gradient" aria-pressed="false">Градиент</button>
+        <button data-command="perlin" aria-pressed="false">Шум Перлина</button>
+        <button data-command="color" aria-pressed="false">Смена цвета</button>
+        <button data-command="off" aria-pressed="false">Погасить</button>
+      </div>
+      <details class="bank">
+        <summary>Банк анимаций</summary>
+        <div id="catalog"></div>
+      </details>
+      <div class="palette-box">
+        <div class="palette-head"><h2>Цвет анимаций</h2><output id="palette-name">Синий</output></div>
+        <div class="swatches" id="swatches">
+          <label class="custom-swatch" id="custom-wrap" title="Выбрать любой цвет"><input type="color" id="custom-color" value="#0072ff"><span>Свой</span></label>
+        </div>
+      </div>
+      <div class="brightness">
+        <div class="brightness-heading"><h2>Яркость</h2><output id="brightness-value" for="brightness">25%</output></div>
+        <input id="brightness" type="range" min="1" max="255" step="1" value="64" aria-label="Яркость матрицы">
+      </div>
+      <div class="settings">
+        <h2>Матрица</h2>
+        <div class="sizes">
+          <button data-command="matrix 8x8" data-size="8" aria-pressed="false">8×8</button>
+          <button data-command="matrix 16x16" data-size="16" aria-pressed="false">16×16</button>
+        </div>
+      </div>
+      <p id="notice" role="status"></p>
+      <section class="fleet" id="fleet" aria-label="Подключённые лампы" hidden>
+        <div class="fleet-head"><h2 id="fleet-title">Лампы</h2><span class="lan-url" id="lan-url"></span></div>
+        <div id="fleet-list"></div>
+      </section>
+      <a id="pair" href="/setup" hidden>Добавить лампу по USB</a>
+    </section>
+  </div>
+</main>
+<script>
+const names = {timer:"Голубой огонь", interlude:"Перебивка", siren:"Красно-синяя сирена", pulse:"Пульсация", perlin:"Шум Перлина", gradient:"Градиент", color:"Смена цвета", off:"Погашена"};
+const catalog = [
+  ["comets", "Кометы", "Два цветных хвоста движутся навстречу"],
+  ["rain", "Световой дождь", "Мятные капли падают с разной скоростью"],
+  ["helix", "Двойная спираль", "Две яркие ленты вращаются вокруг лампы"],
+  ["confetti", "Конфетти", "Цветные искры вспыхивают и плавно гаснут"],
+  ["particles", "Частицы", "Блуждающие светлячки с затухающим шлейфом"],
+  ["vortex", "Смерч", "Вихревые ленты извиваются вокруг цилиндра"],
+  ["lava", "Лава", "Медленные раскалённые потоки лавы"]
+];
+const usb = /^\/usb\/?$/.test(location.pathname);
+const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+const link = document.querySelector("#transport-link");
+if (usb) {
+  document.title = "Lamp v3 — USB-пульт";
+  link.textContent = "Пульт Wi-Fi хаба";
+  link.href = "/";
+  document.querySelector("#panel-links").hidden = false;
+  document.querySelector(".scene p").textContent = "Кадр с платы";
+  document.querySelector("#minutes").value = "1.25";
+}
+const pixels = document.querySelector("#pixels");
+const drawing = pixels.getContext("2d");
+const count = document.querySelector("#count");
+const status = document.querySelector("#status");
+const notice = document.querySelector("#notice");
+const effectLabel = document.querySelector("#effect");
+const brightness = document.querySelector("#brightness");
+const brightnessValue = document.querySelector("#brightness-value");
+function favorites() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("lamp-v3.bank") || "[]");
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch { return new Set(); }
+}
+for (const [id, name, description] of catalog) {
+  names[id] = name;
+  const row = document.createElement("div");
+  row.className = "bank-row";
+  const play = document.createElement("button");
+  play.textContent = name;
+  play.dataset.command = id;
+  const shortcut = play.cloneNode(true);
+  shortcut.hidden = !favorites().has(id);
+  document.querySelector(".scenes").append(shortcut);
+  const detail = document.createElement("small");
+  detail.textContent = description;
+  play.append(detail);
+  const label = document.createElement("label");
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.checked = !shortcut.hidden;
+  check.setAttribute("aria-label", name + " на пульте");
+  check.onchange = () => {
+    const pinned = favorites();
+    if (check.checked) pinned.add(id); else pinned.delete(id);
+    shortcut.hidden = !check.checked;
+    try { localStorage.setItem("lamp-v3.bank", JSON.stringify([...pinned])); } catch {}
+  };
+  window.addEventListener("storage", () => {
+    check.checked = favorites().has(id);
+    shortcut.hidden = !check.checked;
+  });
+  label.append(check, "На пульте");
+  row.append(play, label);
+  document.querySelector("#catalog").append(row);
+}
+const paletteInfo = [
+  ["blue", "Синий", "linear-gradient(135deg,#0624b2,#0072ff 52%,#22d4ff)", 212],
+  ["cyan", "Бирюза", "linear-gradient(135deg,#004a80,#00b9d2 55%,#5cf5dd)", 184],
+  ["violet", "Фиолетовый", "linear-gradient(135deg,#440ca8,#941cff 55%,#e456ff)", 276],
+  ["sunset", "Закат", "linear-gradient(135deg,#600ea8,#d6226c 52%,#ff9824)", 332],
+  ["gold", "Золотой", "linear-gradient(135deg,#843400,#f58e04 55%,#ffe266)", 38],
+  ["red", "Красный", "linear-gradient(135deg,#84060e,#f2120e 55%,#ff6b2b)", 4],
+  ["emerald", "Изумруд", "linear-gradient(135deg,#046c2e,#00cc60 55%,#7afaa8)", 146],
+  ["rainbow", "Спектр", "conic-gradient(#ff3b30,#ff9500,#ffcc00,#34c759,#00c7be,#007aff,#af52de,#ff3b30)", null]
+];
+const swatches = document.querySelector("#swatches");
+const customWrap = document.querySelector("#custom-wrap");
+const customColor = document.querySelector("#custom-color");
+const paletteName = document.querySelector("#palette-name");
+const swatchButtons = [];
+for (const [id, label, bg] of paletteInfo) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "swatch";
+  btn.style.background = bg;
+  btn.title = label;
+  btn.setAttribute("aria-label", "Цвет: " + label);
+  btn.setAttribute("aria-pressed", "false");
+  btn.dataset.palette = id;
+  btn.onclick = () => send("palette " + id);
+  swatches.insertBefore(btn, customWrap);
+  swatchButtons.push(btn);
+}
+customColor.addEventListener("change", () => send("palette " + customColor.value.toLowerCase()));
+
+function hexToHue(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (!d) return 212;
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return Math.round((h * 60 + 360) % 360);
+}
+
+const buttons = [...document.querySelectorAll("[data-command]")];
+let current;
+let generation = 0;
+let pending = false;
+let polling = false;
+let painted = "";
+
+function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
+  const key = effect + side + ":" + fireHue + ":" + palette;
+  if (painted === key) return;
+  painted = key;
+  const preset = paletteInfo.find(p => p[0] === palette);
+  const baseHue = palette?.startsWith("#") ? hexToHue(palette) : (preset ? preset[3] : 212);
+  drawing.clearRect(0, 0, 100, 100);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const u = x / side;
+      const v = y / side;
+      const wave = Math.sin(u * 15 + v * 8) * 0.5 + 0.5;
+      const lit = {
+        timer: v + wave * 0.25 > 0.54,
+        interlude: Math.abs(u - v * .26 - .30) < .20,
+        siren: Math.abs(u - .58) < .22,
+        perlin: (Math.sin(u * 10 + v * 9) + Math.cos(v * 11 - u * 3)) > -.3,
+        gradient: true,
+        comets: Math.abs(v - .25) < .15 && u < .6 || Math.abs(v - .7) < .15 && u > .5,
+        rain: (x * 31 + y * 17) % 70 < 23,
+        helix: Math.cos(4 * Math.PI * (u - v)) > .2,
+        confetti: ((x * 37 + y * 53) % 19) < 3,
+        particles: ((x * 13 + y * 29) % 23) < 2,
+        vortex: Math.abs(Math.sin((u + v * .45) * Math.PI * 2)) < .32,
+        lava: (Math.sin(u * 9 + v * 6) + Math.cos(v * 8 - u * 4)) > -.15,
+        pulse: true,
+        color: true
+      }[effect];
+      let hue;
+      if (effect === "timer") hue = fireHue;
+      else if (effect === "siren") hue = x >= side / 2 ? 220 : 354;
+      else if (baseHue === null) {
+        hue = {interlude:34, perlin:166 + wave * 55, gradient:270 + v * 125, color:285, pulse:212,
+               comets:v < .5 ? 185 : 25, rain:154, helix:265 + v * 120,
+               confetti:(x * 47 + y * 83) % 360, particles:(x * 61 + y * 31) % 360,
+               vortex:195 + wave * 95, lava:10 + wave * 35}[effect];
+      } else {
+        hue = (baseHue + (v - .5) * 28 + (wave - .5) * 24 + 360) % 360;
+      }
+      drawing.fillStyle = lit ? "hsl(" + hue + " 88% " + (44 + 30 * wave) + "%)" : "#392550";
+      const step = 100 / side;
+      drawing.fillRect(Math.round(x * step) + 1, Math.round(y * step) + 1, Math.round(step) - 2, Math.round(step) - 2);
+    }
+  }
+}
+
+function updateClock() {
+  if (!current) return;
+  const seconds = Math.max(0, Math.ceil((current.deadline - performance.now()) / 1000));
+  count.hidden = !current.remainingMs;
+  count.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  if (!usb) {
+    const ease = n => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
+    const fireHue = (212 + 148 * ease((38 - seconds) / 8)) % 360;
+    drawMatrix(current.effect, current.matrix, current.effect === "timer" ? fireHue : 211, current.palette || "blue");
+  }
+}
+
+function setState(state) {
+  current = {...state, deadline: performance.now() + state.remainingMs};
+  status.dataset.online = "true";
+  status.textContent = usb ? "На связи по USB" : state.hub ? (state.online ? "Лампы " + state.applied + "/" + state.online : "Ламп нет") : "На связи";
+  document.querySelector("#panel-links").hidden = !(usb || (state.hub && local));
+  if (usb) {
+    const side = state.matrix;
+    const step = 100 / side;
+    drawing.clearRect(0, 0, 100, 100);
+    for (let i = 0; i < side * side; i++) {
+      drawing.fillStyle = "#" + state.pixels.slice(i * 6, i * 6 + 6);
+      drawing.fillRect(Math.floor(i % side * step), Math.floor((side - 1 - Math.floor(i / side)) * step),
+                       Math.ceil(step) - 1, Math.ceil(step) - 1);
+    }
+  }
+  document.querySelector(".settings").hidden = !!state.hub;
+  document.querySelector("#pair").hidden = !(state.hub && ["localhost", "127.0.0.1"].includes(location.hostname));
+  renderFleet(state);
+  effectLabel.textContent = names[state.effect] || "—";
+  const pal = state.palette || "blue";
+  const foundPal = paletteInfo.find(p => p[0] === pal);
+  paletteName.value = foundPal ? foundPal[1] : pal.toUpperCase();
+  for (const btn of swatchButtons) btn.setAttribute("aria-pressed", btn.dataset.palette === pal ? "true" : "false");
+  customWrap.dataset.active = pal.startsWith("#") ? "true" : "false";
+  if (pal.startsWith("#") && document.activeElement !== customColor) customColor.value = pal;
+  if (document.activeElement !== brightness) brightness.value = state.brightness ?? 64;
+  brightnessValue.value = Math.round(brightness.value / 255 * 100) + "%";
+  for (const button of buttons) {
+    button.setAttribute("aria-pressed", button.dataset.size ? Number(button.dataset.size) === state.matrix : button.dataset.command === state.effect);
+  }
+  updateClock();
+}
+
+function markOffline(message) {
+  status.dataset.online = "false";
+  status.textContent = usb ? "USB отключён" : "Нет связи";
+  if (usb) {
+    current = null;
+    effectLabel.textContent = "—";
+    count.hidden = true;
+    drawing.clearRect(0, 0, 100, 100);
+    notice.textContent = message || "Подключите XIAO кабелем USB.";
+    for (const button of buttons) button.setAttribute("aria-pressed", "false");
+  }
+}
+
+async function request(path, options) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
+  try {
+    return await fetch((usb ? "/usb" : "") + path, {...options, cache:"no-store", signal:controller.signal});
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function poll() {
+  if (pending || polling || document.hidden) return;
+  polling = true;
+  const version = generation;
+  try {
+    const response = await request("/api/status");
+    if (!response.ok) throw new Error(usb ? await response.text() : "");
+    const data = await response.json();
+    if (version === generation) {
+      if (usb && !current) notice.textContent = "";
+      setState(data);
+    }
+  } catch (error) {
+    if (version === generation) markOffline(error.message);
+  } finally {
+    polling = false;
+  }
+}
+
+async function send(command) {
+  if (pending) return;
+  pending = true;
+  generation++;
+  notice.textContent = "";
+  try {
+    const response = await request("/api/command", {method:"POST", headers:{"X-Lamp-Panel":"1"}, body:command});
+    if (response.ok) {
+      setState(await response.json());
+    } else {
+      notice.textContent = usb ? await response.text() : "Лампа отклонила команду. Проверьте настройки и попробуйте ещё раз.";
+    }
+  } catch {
+    markOffline();
+    notice.textContent = usb ? "Проверьте USB-подключение к Mac." : "Подключитесь к Wi‑Fi лампы и повторите команду.";
+  } finally {
+    pending = false;
+  }
+}
+
+let fleetSignature = "";
+const fleetBox = document.querySelector("#fleet");
+const fleetTitle = document.querySelector("#fleet-title");
+const fleetList = document.querySelector("#fleet-list");
+const lanUrl = document.querySelector("#lan-url");
+
+function renderFleet(state) {
+  if (!state.hub || usb) { fleetBox.hidden = true; return; }
+  fleetBox.hidden = false;
+  const list = Array.isArray(state.lamps) ? state.lamps : [];
+  fleetTitle.textContent = list.length ? "Лампы (" + state.online + "/" + list.length + ")" : "Лампы";
+  lanUrl.textContent = state.lanUrl ? "Пульт в сети: " + state.lanUrl : "";
+  const sig = JSON.stringify(list);
+  if (sig === fleetSignature) return;
+  fleetSignature = sig;
+  fleetList.textContent = "";
+  if (!list.length) {
+    const empty = document.createElement("p");
+    empty.className = "lan-url";
+    empty.textContent = "Пока нет привязанных ламп. Подключите XIAO по USB и откройте «Добавить лампу».";
+    fleetList.append(empty);
+    return;
+  }
+  for (const lamp of list) {
+    const row = document.createElement("div");
+    row.className = "lamp-row";
+    const slot = document.createElement("div");
+    slot.className = "lamp-slot";
+    slot.textContent = String(lamp.slot).padStart(2, "0");
+    const meta = document.createElement("div");
+    meta.className = "lamp-meta";
+    const title = document.createElement("div");
+    title.className = "lamp-name";
+    const dot = document.createElement("span");
+    dot.className = "dot" + (lamp.online ? " on" : "");
+    title.append(dot, document.createTextNode(lamp.name));
+    const sub = document.createElement("div");
+    sub.className = "lamp-sub";
+    const bits = [
+      lamp.online ? (lamp.finding ? "подсвечена" : lamp.applied ? "✓ сцена" : "синхр…") : "не в сети",
+      lamp.matrix + "×" + lamp.matrix,
+      lamp.firmware ? "v" + lamp.firmware : null,
+      lamp.updateState && lamp.updateState !== "idle" ? "OTA: " + lamp.updateState : null,
+      lamp.id.slice(-4)
+    ].filter(Boolean);
+    sub.textContent = bits.join(" · ");
+    meta.append(title, sub);
+    const actions = document.createElement("div");
+    actions.className = "lamp-actions";
+    const findBtn = document.createElement("button");
+    findBtn.type = "button";
+    findBtn.textContent = lamp.finding ? "Стоп" : "Найти";
+    findBtn.disabled = !lamp.online;
+    if (lamp.finding) findBtn.className = "finding";
+    findBtn.onclick = () => lampAction("/api/lamps/" + lamp.id + "/find", "POST");
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.textContent = "✎";
+    editBtn.title = "Имя и номер позиции";
+    editBtn.onclick = () => editLamp(lamp);
+    actions.append(findBtn, editBtn);
+    if (!lamp.online) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "×";
+      delBtn.title = "Убрать из списка";
+      delBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "DELETE");
+      actions.append(delBtn);
+    }
+    row.append(slot, meta, actions);
+    fleetList.append(row);
+  }
+}
+
+async function lampAction(path, method, body) {
+  notice.textContent = "";
+  try {
+    const response = await request(path, {
+      method,
+      headers: {"X-Lamp-Panel": "1", ...(body ? {"Content-Type": "application/json"} : {})},
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (response.ok) {
+      const data = await response.json();
+      setState(data.status || data);
+    } else {
+      notice.textContent = await response.text();
+    }
+  } catch {
+    notice.textContent = "Нет связи с хабом.";
+  }
+}
+
+function editLamp(lamp) {
+  const nextSlot = prompt("Номер позиции в зале (1–10):", String(lamp.slot));
+  if (nextSlot === null) return;
+  const nextName = prompt("Название лампы:", lamp.name);
+  if (nextName === null) return;
+  lampAction("/api/lamps/" + lamp.id, "POST", {slot: Number(nextSlot), name: nextName});
+}
+
+for (const button of buttons) button.addEventListener("click", () => send(button.dataset.command));
+for (const preset of document.querySelectorAll("[data-timer]")) {
+  preset.addEventListener("click", () => {
+    const sec = Number(preset.dataset.timer);
+    document.querySelector("#minutes").value = String(sec / 60);
+    send("timer " + sec);
+  });
+}
+brightness.addEventListener("input", () => {
+  brightnessValue.value = Math.round(brightness.value / 255 * 100) + "%";
+});
+brightness.addEventListener("change", () => send("brightness " + brightness.value));
+document.querySelector("#timer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const seconds = Math.round(document.querySelector("#minutes").valueAsNumber * 60);
+  if (seconds >= 1 && seconds <= 86400) send("timer " + seconds);
+});
+drawMatrix("off", 16);
+poll();
+setInterval(poll, usb ? 400 : 800);
+setInterval(updateClock, 200);
+</script>
+</body>
+</html>

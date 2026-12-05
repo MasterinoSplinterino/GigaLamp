@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Симуляция зала · 10 ламп · Lamp v3</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f5efe5;
+  --ink: #241a37;
+  --quiet: #665b70;
+  --line: #c9becd;
+  --purple: #502681;
+  --white: #fffaf3;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+.layout { display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr); min-height: 100vh; }
+.panel-pane { border-right: 1px solid var(--line); background: var(--paper); display: flex; flex-direction: column; }
+.panel-pane iframe { width: 100%; flex: 1; border: 0; min-height: 92vh; }
+.hall-pane { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 16px; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 1.7rem; letter-spacing: -.04em; }
+.sub { color: var(--quiet); font-size: .86rem; margin-top: 2px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+button, a.btn {
+  font: inherit; font-size: .85rem; font-weight: 650; padding: 7px 12px; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--white); color: var(--ink); cursor: pointer; text-decoration: none;
+}
+button:hover, a.btn:hover { border-color: var(--purple); }
+button.primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; }
+.card {
+  background: #231637; color: #fffaf3; border-radius: 16px; padding: 12px;
+  display: grid; gap: 8px; border: 2px solid transparent; transition: opacity .2s, border-color .2s;
+}
+.card.offline { opacity: .52; border-color: #6b5d7a; }
+.card.finding { border-color: #ff4455; box-shadow: 0 0 0 2px rgba(255,68,85,.35); }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .86rem; font-weight: 700; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; color: #d8c7ea; font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #8c7b9e; }
+.dot.on { background: #4cd984; box-shadow: 0 0 6px #4cd984; }
+.card canvas { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #160e24; image-rendering: pixelated; }
+.card-meta { font-size: .75rem; color: #cbb8df; display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.card button {
+  width: 100%; padding: 6px 8px; font-size: .78rem; border-radius: 7px;
+  background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.22);
+}
+.card button:hover { background: rgba(255,255,255,.2); border-color: #fff; }
+.card.offline button { background: #397755; border-color: #397755; }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .panel-pane { border-right: 0; border-bottom: 1px solid var(--line); }
+  .panel-pane iframe { min-height: 620px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <section class="panel-pane" aria-label="Управляющий пульт хаба">
+    <iframe id="panel-frame" src="http://127.0.0.1:8766/" title="Пульт Lamp v3"></iframe>
+  </section>
+  <main class="hall-pane">
+    <header>
+      <div>
+        <h1>Симуляция зала · 10 ламп</h1>
+        <div class="sub" id="summary">Подключаюсь к хабу…</div>
+      </div>
+      <div class="toolbar">
+        <button class="primary" onclick="preset('all-on')">Все 10 онлайн</button>
+        <button onclick="preset('drop-two')">Сбой 2 ламп (03, 08)</button>
+        <button onclick="preset('all-off')">Отключить все</button>
+        <a class="btn" href="http://127.0.0.1:8766/" target="_blank" rel="noopener">Открыть пульт отдельно</a>
+      </div>
+    </header>
+    <div class="grid" id="grid"></div>
+  </main>
+</div>
+<script>
+const effectLabels = {
+  timer: "Огонь", siren: "Сирена", interlude: "Перебивка", pulse: "Пульсация",
+  gradient: "Градиент", color: "Цвет", perlin: "Перлин", comets: "Кометы",
+  rain: "Дождь", helix: "Спираль", confetti: "Конфетти", particles: "Частицы",
+  vortex: "Смерч", lava: "Лава", off: "Выкл"
+};
+const grid = document.getElementById("grid");
+const summary = document.getElementById("summary");
+const cards = [];
+
+function ensureCards(lamps) {
+  if (cards.length === lamps.length) return;
+  grid.textContent = "";
+  cards.length = 0;
+  for (const lamp of lamps) {
+    const el = document.createElement("article");
+    el.className = "card";
+    el.innerHTML =
+      '<div class="card-head"><span>Лампа ' + String(lamp.index).padStart(2, "0") + '</span>' +
+      '<span class="badge"><i class="dot"></i><em style="font-style:normal"></em></span></div>' +
+      '<canvas width="160" height="160"></canvas>' +
+      '<div class="card-meta"><span class="eff"></span><span class="rem"></span></div>' +
+      '<button type="button"></button>';
+    const btn = el.querySelector("button");
+    btn.onclick = () => toggleLamp(lamp.id);
+    grid.append(el);
+    cards.push({
+      el,
+      ctx: el.querySelector("canvas").getContext("2d"),
+      dot: el.querySelector(".dot"),
+      state: el.querySelector("em"),
+      eff: el.querySelector(".eff"),
+      rem: el.querySelector(".rem"),
+      btn
+    });
+  }
+}
+
+function drawFrame(ctx, bytes, offset) {
+  ctx.fillStyle = "#160e24";
+  ctx.fillRect(0, 0, 160, 160);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const k = offset + (y * 16 + x) * 3;
+      ctx.fillStyle = "rgb(" + bytes[k] + "," + bytes[k + 1] + "," + bytes[k + 2] + ")";
+      ctx.fillRect(x * 10, (15 - y) * 10, 9, 9);
+    }
+  }
+}
+
+async function toggleLamp(id) {
+  await fetch("/api/sim/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id })
+  });
+}
+
+async function preset(mode) {
+  await fetch("/api/sim/preset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode })
+  });
+}
+
+let inflight = false;
+async function tick() {
+  if (inflight || document.hidden) return;
+  inflight = true;
+  try {
+    const r = await fetch("/api/sim/frames", { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    ensureCards(data.lamps);
+    const bin = atob(data.frames);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    let onlineCount = 0;
+    for (let i = 0; i < data.lamps.length; i++) {
+      const lamp = data.lamps[i];
+      const card = cards[i];
+      if (lamp.connected) onlineCount++;
+      card.el.classList.toggle("offline", !lamp.online);
+      card.el.classList.toggle("finding", !!lamp.finding);
+      card.dot.classList.toggle("on", lamp.connected);
+      card.state.textContent = !lamp.online ? "офлайн" : lamp.finding ? "поиск!" : lamp.connected ? "онлайн" : "связь…";
+      card.eff.textContent = effectLabels[lamp.effect] || lamp.effect;
+      const sec = Math.ceil(lamp.remainingMs / 1000);
+      card.rem.textContent = lamp.remainingMs > 0
+        ? Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
+        : Math.round(lamp.brightness / 255 * 100) + "%";
+      card.btn.textContent = lamp.online ? "Отключить лампу" : "Включить лампу";
+      drawFrame(card.ctx, bytes, i * 768);
+    }
+    summary.textContent = "На связи с хабом: " + onlineCount + " из " + data.lamps.length + " · кадры из C++ генератора прошивки";
+  } catch {
+    summary.textContent = "Нет связи с симулятором.";
+  } finally {
+    inflight = false;
+  }
+}
+
+tick();
+setInterval(tick, 90);
+</script>
+</body>
+</html>
