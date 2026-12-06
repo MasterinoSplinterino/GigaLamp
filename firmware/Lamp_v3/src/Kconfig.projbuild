@@ -10,6 +10,31 @@ config LAMP_BRIGHTNESS
     range 1 255
     default 64
 
+config LAMP_WIFI_SSID
+    string "Preconfigured Wi-Fi SSID (empty = USB pairing only)"
+    default ""
+
+config LAMP_WIFI_PASSWORD
+    string "Preconfigured Wi-Fi password"
+    default ""
+
+config LAMP_HUB_HOST
+    string "Hub IPv4 fallback (empty = mDNS discovery)"
+    default ""
+
+config LAMP_HUB_PORT
+    int "Preconfigured hub port"
+    range 1 65535
+    default 8766
+
+config LAMP_HUB_LOCAL_HOST
+    string "Preconfigured hub .local hostname (optional)"
+    default ""
+
+config LAMP_HUB_TOKEN
+    string "Preconfigured hub token"
+    default ""
+
 config LAMP_SERPENTINE
     bool "Serpentine wiring"
     default y

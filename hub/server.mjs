@@ -7,6 +7,8 @@ import { homedir, hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { previewFrames } from "./preview.mjs";
+import { startBleBridge } from "./ble.mjs";
+import { startHubAdvertisement } from "./discovery.mjs";
 import { createRegistry } from "./registry.mjs";
 import { downloadImage, offerUpdate, onLampSync, updateList } from "./updates.mjs";
 
@@ -410,12 +412,14 @@ export function createHub(options = {}) {
         else res.destroy();
     }));
 
-    return { server, token, port };
+    return { server, token, port, configDir };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-    const { server, port } = createHub();
+    const { server, port, configDir } = createHub();
+    const advertisement = startHubAdvertisement(port);
+    const ble = startBleBridge(port, configDir);
     server.listen(port, "0.0.0.0", () => console.log("Lamp hub at http://127.0.0.1:" + port + "/"));
 
     let redirectServer;
@@ -428,6 +432,8 @@ if (isMain) {
     }
 
     const shutdown = () => {
+        advertisement.stop();
+        ble.stop();
         redirectServer?.close();
         server.close(() => process.exit(0));
         setTimeout(() => process.exit(0), 2000).unref();

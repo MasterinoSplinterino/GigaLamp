@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 #include "lwip/inet.h"
 #include "lwip/netdb.h"
+#include "mdns.h"
 #include "nvs.h"
 
 uint64_t clockMs() {
@@ -65,6 +66,46 @@ bool copyField(char (&target)[N], const char* source) {
     if (!source || std::strlen(source) >= N) return false;
     std::strcpy(target, source);
     return true;
+}
+
+esp_err_t loadPresetSettings() {
+    if (CONFIG_LAMP_WIFI_SSID[0] == '\0') return ESP_ERR_NOT_FOUND;
+    Settings candidate{};
+    in_addr address{};
+    const bool valid = copyField(candidate.ssid, CONFIG_LAMP_WIFI_SSID)
+        && copyField(candidate.password, CONFIG_LAMP_WIFI_PASSWORD)
+        && copyField(candidate.host, CONFIG_LAMP_HUB_HOST)
+        && (candidate.host[0] == '\0' || inet_pton(AF_INET, candidate.host, &address) == 1)
+        && copyField(candidate.token, CONFIG_LAMP_HUB_TOKEN) && std::strlen(candidate.token) == 32;
+    const char* localHost = CONFIG_LAMP_HUB_LOCAL_HOST;
+    const bool hostValid = localHost[0] == '\0' || (copyField(candidate.localHost, localHost)
+        && std::string_view(localHost).ends_with(".local")
+        && std::strspn(localHost, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.") == std::strlen(localHost));
+    if (!valid || !hostValid) {
+        ESP_LOGE(kTag, "Invalid preconfigured network settings");
+        return ESP_ERR_INVALID_ARG;
+    }
+    candidate.port = CONFIG_LAMP_HUB_PORT;
+    settings = candidate;
+    return ESP_OK;
+}
+
+esp_err_t loadSettings() {
+    nvs_handle_t handle;
+    auto error = nvs_open("lamp", NVS_READONLY, &handle);
+    if (error == ESP_OK) {
+        size_t size = sizeof(settings);
+        error = nvs_get_blob(handle, kConfigKey, &settings, &size);
+        nvs_close(handle);
+        if (error == ESP_OK) {
+            if (size != sizeof(settings) && size != offsetof(Settings, localHost)) return ESP_ERR_INVALID_SIZE;
+            return ESP_OK;
+        }
+        if (error != ESP_ERR_NVS_NOT_FOUND) return error;
+    } else if (error != ESP_ERR_NVS_NOT_FOUND) {
+        return error;
+    }
+    return loadPresetSettings();
 }
 
 bool parseScene(const cJSON* json, int64_t offset, lamp::Scene& scene) {
@@ -136,18 +177,56 @@ esp_err_t onResponse(esp_http_client_event_t* event) {
     return ESP_OK;
 }
 
+bool resolveHostname(const char* hostname, char* address, size_t addressSize) {
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* result = nullptr;
+    if (getaddrinfo(hostname, nullptr, &hints, &result) != 0) return false;
+    auto* addr = reinterpret_cast<sockaddr_in*>(result->ai_addr);
+    const bool ok = inet_ntop(AF_INET, &addr->sin_addr, address, addressSize) != nullptr;
+    freeaddrinfo(result);
+    return ok;
+}
+
+bool discoverHub(char* address, size_t addressSize, uint16_t& port) {
+    mdns_result_t* results = nullptr;
+    const auto error = mdns_query_ptr("_lamp-v3", "_tcp", 1500, 1, &results);
+    if (error != ESP_OK || !results) {
+        if (results) mdns_query_results_free(results);
+        return false;
+    }
+    mdns_result_t* service = nullptr;
+    if ((!results->hostname || !results->port) && results->instance_name) {
+        mdns_query_srv(results->instance_name, "_lamp-v3", "_tcp", 1500, &service);
+    }
+    const char* hostname = results->hostname ? results->hostname : (service ? service->hostname : nullptr);
+    const uint16_t discoveredPort = results->port ? results->port : (service ? service->port : 0);
+    esp_ip4_addr_t ip{};
+    const bool ok = hostname && discoveredPort && mdns_query_a(hostname, 1500, &ip) == ESP_OK
+        && inet_ntop(AF_INET, &ip, address, addressSize) != nullptr;
+    if (service) mdns_query_results_free(service);
+    mdns_query_results_free(results);
+    if (ok) {
+        port = discoveredPort;
+        ESP_LOGI(kTag, "Hub discovered at %s:%u", address, unsigned(port));
+    }
+    return ok;
+}
+
 void runClient(void* argument) {
     auto& control = *static_cast<HubControl*>(argument);
-    char url[64], authorization[48], id[13];
+    char url[64]{}, authorization[48], id[13];
+    char resolvedAddress[INET_ADDRSTRLEN]{};
+    uint16_t resolvedPort = settings.port;
     uint8_t mac[6]{};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
     std::snprintf(id, sizeof(id), "%02x%02x%02x%02x%02x%02x",
                   unsigned(mac[0]), unsigned(mac[1]), unsigned(mac[2]), unsigned(mac[3]), unsigned(mac[4]), unsigned(mac[5]));
-    std::snprintf(url, sizeof(url), "http://%s:%u/api/lamp/sync", settings.host, unsigned(settings.port));
     std::snprintf(authorization, sizeof(authorization), "Bearer %s", settings.token);
     Response response{};
     esp_http_client_config_t config{};
-    config.url = url;
+    config.url = "http://127.0.0.1/";
     config.event_handler = onResponse;
     config.user_data = &response;
     config.timeout_ms = 900;
@@ -171,19 +250,24 @@ void runClient(void* argument) {
             for (int i = 0; i < 30 && !connected; ++i) vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        if (resolveHost && settings.localHost[0]) {
-            addrinfo hints{};
-            hints.ai_family = AF_INET;
-            hints.ai_socktype = SOCK_STREAM;
-            addrinfo* result = nullptr;
-            char address[INET_ADDRSTRLEN]{};
-            if (getaddrinfo(settings.localHost, nullptr, &hints, &result) == 0) {
-                auto* addr = reinterpret_cast<sockaddr_in*>(result->ai_addr);
-                inet_ntop(AF_INET, &addr->sin_addr, address, sizeof(address));
-                freeaddrinfo(result);
+        if (resolveHost) {
+            bool resolved = settings.localHost[0]
+                && resolveHostname(settings.localHost, resolvedAddress, sizeof(resolvedAddress));
+            if (!resolved && settings.host[0]) {
+                copyField(resolvedAddress, settings.host);
+                resolvedPort = settings.port;
+                resolved = true;
             }
-            std::snprintf(url, sizeof(url), "http://%s:%u/api/lamp/sync",
-                          address[0] ? address : settings.host, unsigned(settings.port));
+            if (!resolved && !settings.host[0]) {
+                resolved = discoverHub(resolvedAddress, sizeof(resolvedAddress), resolvedPort);
+            }
+            if (!resolved && resolvedAddress[0]) resolved = true;
+            if (!resolved) {
+                if (hubOnline.exchange(false)) ESP_LOGI(kTag, "Hub unavailable");
+                vTaskDelay(pdMS_TO_TICKS(300));
+                continue;
+            }
+            std::snprintf(url, sizeof(url), "http://%s:%u/api/lamp/sync", resolvedAddress, unsigned(resolvedPort));
             esp_http_client_set_url(client, url);
         }
         const auto ack = control.ack();
@@ -247,17 +331,10 @@ esp_err_t saveHubSettings(std::string_view json) {
 }
 
 esp_err_t startHubClient(HubControl& control) {
-    nvs_handle_t handle;
-    auto error = nvs_open("lamp", NVS_READONLY, &handle);
-    if (error == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    auto error = loadSettings();
+    if (error == ESP_ERR_NOT_FOUND) return ESP_OK;
     if (error != ESP_OK) return error;
-    size_t size = sizeof(settings);
-    error = nvs_get_blob(handle, kConfigKey, &settings, &size);
-    nvs_close(handle);
-    if (error == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
-    if (error != ESP_OK) return error;
-    // Earlier pairings stored only the numeric address.
-    if (size != sizeof(settings) && size != offsetof(Settings, localHost)) return ESP_ERR_INVALID_SIZE;
+    if (!settings.host[0]) ESP_RETURN_ON_ERROR(mdns_init(), kTag, "mDNS init");
 
     wifi_config_t wifi{};
     std::memcpy(wifi.sta.ssid, settings.ssid, sizeof(wifi.sta.ssid));

@@ -8,8 +8,24 @@ if [[ -z "$NODE_BIN" ]]; then
   exit 1
 fi
 
-CONFIG_DIR="${LAMP_HUB_CONFIG:-/var/lib/lamp-v3}"
 USER_NAME="${LAMP_HUB_USER:-$USER}"
+if ! command -v avahi-publish >/dev/null 2>&1 \
+    || ! command -v bluetoothctl >/dev/null 2>&1 \
+    || ! python3 -c 'import dbus; import gi' >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y avahi-daemon avahi-utils bluetooth bluez python3-dbus python3-gi
+  else
+    echo "Установите Avahi, BlueZ, python3-dbus и python3-gi." >&2
+    exit 1
+  fi
+fi
+if getent group bluetooth >/dev/null 2>&1; then
+  sudo usermod -a -G bluetooth "$USER_NAME"
+fi
+sudo systemctl enable --now avahi-daemon bluetooth
+
+CONFIG_DIR="${LAMP_HUB_CONFIG:-/var/lib/lamp-v3}"
 SERVICE_PATH="/etc/systemd/system/lamp-v3-hub.service"
 
 sudo mkdir -p "$CONFIG_DIR"
@@ -19,8 +35,8 @@ sudo chmod 700 "$CONFIG_DIR"
 sudo tee "$SERVICE_PATH" >/dev/null <<EOF
 [Unit]
 Description=Lamp v3 Controlling Hub
-After=network-online.target
-Wants=network-online.target
+After=network-online.target bluetooth.service
+Wants=network-online.target bluetooth.service
 
 [Service]
 Type=simple
