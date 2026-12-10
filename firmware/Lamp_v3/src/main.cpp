@@ -3,6 +3,7 @@
 #include "hub.h"
 #include "ota.h"
 
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <optional>
@@ -36,9 +37,11 @@ constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
 constexpr char kBrightnessKey[] = "brightness";
 constexpr char kPaletteKey[] = "palette";
+constexpr char kOrientationKey[] = "orientation";
 lamp::Playback playback{{Effect::Gradient, 0}};
 MatrixSize matrixSize = MatrixSize::Side16;
 uint8_t brightness = kDefaultBrightness;
+std::atomic<uint8_t> orientation{0};
 uint32_t activeColor = lamp::kDefaultColor;
 SemaphoreHandle_t stateMutex;
 std::optional<HubShow> pendingShow;
@@ -109,6 +112,27 @@ void loadBrightness() {
         brightness = kDefaultBrightness;
     }
     if (brightness == 0) brightness = kDefaultBrightness;
+}
+
+void loadOrientation() {
+    nvs_handle_t handle;
+    uint8_t saved = 0;
+    if (nvs_open(kSettingsNamespace, NVS_READONLY, &handle) == ESP_OK) {
+        nvs_get_u8(handle, kOrientationKey, &saved);
+        nvs_close(handle);
+    }
+    orientation = saved & 7;
+}
+
+void saveOrientation(uint8_t value) {
+    nvs_handle_t handle;
+    auto error = nvs_open(kSettingsNamespace, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_u8(handle, kOrientationKey, value);
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (error != ESP_OK) std::printf("Could not save orientation (%s)\n", esp_err_to_name(error));
 }
 
 esp_err_t saveMatrixSize(MatrixSize size) {
@@ -247,7 +271,20 @@ const char* applyCommand(std::string_view command) {
 }
 
 void receiveHubShow(const HubShow& show) {
+    if (show.orientation >= 0 && orientation.exchange(show.orientation) != show.orientation) {
+        std::printf("Orientation: rotate %u°, mirror %s\n", unsigned(show.orientation & 3) * 90,
+                    show.orientation & 4 ? "on" : "off");
+        saveOrientation(show.orientation);
+    }
     StateLock lock;
+    if (show.matrix) {
+        const auto selected = show.matrix == 8 ? MatrixSize::Side8 : MatrixSize::Side16;
+        if (selected != matrixSize) {
+            matrixSize = selected;
+            printMatrixSize(matrixSize);
+            if (saveMatrixSize(matrixSize) != ESP_OK) std::puts("Could not save matrix size");
+        }
+    }
     lastHubContactMs = clockMs();
     if (show.revision == receivedRevision) return;
     receivedRevision = show.revision;
@@ -345,10 +382,17 @@ uint8_t limitBrightness(uint8_t channel, uint8_t level) {
 
 void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level) {
     const auto side = lamp::sideLength(size);
+    const uint8_t turn = orientation.load();
     for (std::size_t y = 0; y < side; ++y) {
         for (std::size_t x = 0; x < side; ++x) {
             auto pixel = frame[y * side + x];
-            ESP_ERROR_CHECK(led_strip_set_pixel(matrix, kLayout.ledIndex(x, y, size), limitBrightness(pixel.r, level),
+            std::size_t px = turn & 4 ? side - 1 - x : x, py = y;
+            switch (turn & 3) {
+                case 1: { const auto t = px; px = side - 1 - py; py = t; break; }
+                case 2: px = side - 1 - px; py = side - 1 - py; break;
+                case 3: { const auto t = px; px = py; py = side - 1 - t; break; }
+            }
+            ESP_ERROR_CHECK(led_strip_set_pixel(matrix, kLayout.ledIndex(px, py, size), limitBrightness(pixel.r, level),
                                                 limitBrightness(pixel.g, level), limitBrightness(pixel.b, level)));
         }
     }
@@ -386,6 +430,7 @@ extern "C" void app_main() {
     matrixSize = loadMatrixSize();
     loadBrightness();
     loadPalette();
+    loadOrientation();
     stateMutex = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(stateMutex ? ESP_OK : ESP_ERR_NO_MEM);
     auto matrix = startMatrix();

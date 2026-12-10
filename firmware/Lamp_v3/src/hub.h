@@ -21,6 +21,8 @@ struct HubShow {
     lamp::Playback playback;
     uint64_t applyAtMs;
     uint8_t brightness = 64;
+    int8_t orientation = -1;
+    uint8_t matrix = 0;  // 8 or 16 from the hub; 0 = not sent  // bits 0-1: rotation ×90°, bit 2: mirror; -1 = not sent
 };
 
 struct HubAck {

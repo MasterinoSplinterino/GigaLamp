@@ -100,9 +100,10 @@ try {
     });
     const waveB = await syncLamp(lampB);
     const waveA = await syncLamp(lampA);
-    assert.ok(waveB.json.interlude && waveA.json.interlude);
-    assert.equal(waveA.json.interlude.startMs - waveB.json.interlude.startMs, 280);
-    assert.notEqual(waveA.json.interlude.seed, waveB.json.interlude.seed);
+    assert.equal(waveB.json.base.effect, "interlude");
+    assert.equal(waveA.json.interlude, null);
+    assert.equal(waveA.json.base.startMs - waveB.json.base.startMs, 280);
+    assert.notEqual(waveA.json.base.seed, waveB.json.base.seed);
 
     // 6. Per-lamp Find highlight affects only lampA
     const findOn = await req(hub.base, `/api/lamps/${lampA}/find`, {
@@ -115,12 +116,12 @@ try {
     const duringFindB = await syncLamp(lampB);
     assert.equal(duringFindA.json.base.effect, "siren");
     assert.notEqual(duringFindA.json.epoch, duringFindB.json.epoch);
-    assert.equal(duringFindB.json.base.effect, "timer");
+    assert.equal(duringFindB.json.base.effect, "interlude");
 
     // Advance past 6s find window -> lampA returns to active show
     nowMs += 6500;
     const afterFindA = await syncLamp(lampA);
-    assert.equal(afterFindA.json.base.effect, "timer");
+    assert.equal(afterFindA.json.base.effect, "interlude");
     assert.equal(afterFindA.json.epoch, duringFindB.json.epoch);
 
     // 7. Brightness & palette persistence + registry persistence across hub restart

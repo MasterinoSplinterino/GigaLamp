@@ -111,7 +111,7 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .dot { width:8px; height:8px; border-radius:50%; background:#a798ae; flex:none; }
 .dot.on { background:#397755; }
 .lamp-sub { font-size:.75rem; color:var(--quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lamp-actions { display:flex; gap:5px; }
+.lamp-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
 .lamp-actions button { min-height:34px; padding:4px 9px; font-size:.8rem; }
 .lamp-actions button.finding { background:var(--purple); color:#fff; border-color:var(--purple); }
 button:disabled { opacity:.55; cursor:default; }
@@ -513,7 +513,23 @@ function renderFleet(state) {
     editBtn.textContent = "✎";
     editBtn.title = "Имя и номер позиции";
     editBtn.onclick = () => editLamp(lamp);
-    actions.append(findBtn, editBtn);
+    const rotateBtn = document.createElement("button");
+    rotateBtn.type = "button";
+    rotateBtn.textContent = "↻ " + (lamp.rotation || 0) + "°";
+    rotateBtn.title = "Повернуть изображение на 90°";
+    rotateBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {rotation: ((lamp.rotation || 0) + 90) % 360});
+    const mirrorBtn = document.createElement("button");
+    mirrorBtn.type = "button";
+    mirrorBtn.textContent = "⇋";
+    mirrorBtn.title = "Отразить изображение";
+    if (lamp.mirror) mirrorBtn.className = "finding";
+    mirrorBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {mirror: !lamp.mirror});
+    const sizeBtn = document.createElement("button");
+    sizeBtn.type = "button";
+    sizeBtn.textContent = lamp.matrix + "×" + lamp.matrix;
+    sizeBtn.title = "Переключить размер матрицы 8×8 / 16×16";
+    sizeBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {matrix: lamp.matrix === 8 ? 16 : 8});
+    actions.append(findBtn, sizeBtn, rotateBtn, mirrorBtn, editBtn);
     if (!lamp.online) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";

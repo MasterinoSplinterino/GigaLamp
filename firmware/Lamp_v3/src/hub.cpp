@@ -146,6 +146,10 @@ bool parseShow(const cJSON* root, uint64_t sampleTime, HubShow& show) {
           && parseScene(cJSON_GetObjectItemCaseSensitive(root, "base"), offset, show.playback.base)
           && (cJSON_IsNull(extra) || parseScene(extra, offset, show.playback.interlude));
         if (ok) show.applyAtMs = localApply;
+        uint64_t orientation;
+        if (ok && jsonNumber(root, "orientation", 7, orientation)) show.orientation = static_cast<int8_t>(orientation);
+        uint64_t side;
+        if (ok && jsonNumber(root, "matrix", 16, side) && (side == 8 || side == 16)) show.matrix = side;
     }
     return ok;
 }

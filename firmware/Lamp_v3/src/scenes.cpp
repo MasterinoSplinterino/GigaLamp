@@ -60,7 +60,7 @@ uint32_t loopDurationMs(Effect effect) {
     case Effect::Particles:
     case Effect::Vortex:
     case Effect::Lava: return 8'000;
-    case Effect::Interlude: return kInterludeMs;
+    case Effect::Interlude: return kInterludeLoopMs;
     case Effect::Off:
     case Effect::FireTimer: return 0;
     }
@@ -147,7 +147,6 @@ constexpr uint32_t kRedTransitionStartMs = 38'000;
 constexpr uint32_t kVioletMidMs = 34'000;
 constexpr uint32_t kRedStartsMs = 30'000;
 constexpr uint32_t kSirenTurnMs = 1'200;
-constexpr uint32_t kSirenFlashMs = 180;
 constexpr unsigned kFireMaskRows = 11;
 constexpr uint8_t kFireMaxHue = 36;
 constexpr uint32_t kFireStepMs = 85;
@@ -461,20 +460,22 @@ void renderPulse(const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Fram
     std::fill_n(frame.begin(), side * side, mix({}, base, level));
 }
 
+// Rotating beacon: a red beam and a blue beam on opposite sides sweep around the cylinder.
 void renderSiren(uint64_t elapsedMs, unsigned side, Frame& frame) {
     constexpr int circle = kMaxSide * 256;
     const int center = (elapsedMs % kSirenTurnMs) * circle / kSirenTurnMs;
-    const bool swap = (elapsedMs / kSirenFlashMs) % 2;
+    const auto beam = [](int distance) {
+        const int linear = std::max(0, 255 - distance / 3);
+        return static_cast<uint8_t>((linear * linear + 127) / 255);
+    };
     for (unsigned x = 0; x < side; ++x) {
         const int position = x * circle / side;
         const int delta = std::abs(position - center);
         const int oppositeDelta = std::abs(position - (center + circle / 2) % circle);
         const int distance = std::min(delta, circle - delta);
         const int oppositeDistance = std::min(oppositeDelta, circle - oppositeDelta);
-        const int intensity = std::max(0, 255 - distance / 3);
-        const int oppositeIntensity = std::max(0, 255 - oppositeDistance / 3);
-        const auto red = static_cast<uint8_t>(swap ? oppositeIntensity : intensity);
-        const auto blue = static_cast<uint8_t>(swap ? intensity : oppositeIntensity);
+        const auto red = beam(distance);
+        const auto blue = beam(oppositeDistance);
         for (unsigned y = 0; y < side; ++y) {
             frame[y * side + x] = {red, 0, blue};
         }
@@ -695,12 +696,8 @@ void renderBank(Effect effect, const ThemeSpec& theme, uint64_t elapsedMs, uint3
 }  // namespace
 
 void Playback::start(Scene scene) {
-    if (scene.effect == Effect::Interlude) {
-        interlude = scene;
-    } else {
-        base = scene;
-        interlude.effect = Effect::Off;
-    }
+    base = scene;
+    interlude.effect = Effect::Off;
 }
 
 uint32_t Playback::remainingMs(uint64_t nowMs) const {
@@ -766,8 +763,7 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
         renderPulse(theme, elapsedMs, side, frame);
         break;
     case Effect::Interlude:
-        if (elapsedMs < kInterludeMs) renderInterlude(scene, theme, elapsedMs, side, frame);
-        else std::fill_n(frame.begin(), side * side, Rgb{});
+        renderInterlude(scene, theme, elapsedMs, side, frame);
         break;
     }
 }

@@ -111,9 +111,13 @@ void checkSirenAndModeSwitch(lamp::MatrixSize size) {
     lamp::renderScene(siren, 0, size, frame);
     assert(frame[0].r == 255 && frame[0].g == 0 && frame[0].b == 0);
     assert(frame[side / 2].r == 0 && frame[side / 2].g == 0 && frame[side / 2].b == 255);
-    lamp::renderScene(siren, 180, size, frame);
-    assert(frame[0].r == 0 && frame[0].b > 0);
-    assert(frame[side / 2].r > 0 && frame[side / 2].b == 0);
+    // The beams sweep around the axis instead of swapping colours in place.
+    lamp::renderScene(siren, 300, size, frame);
+    assert(frame[side / 4].r == 255 && frame[side / 4].b == 0);
+    assert(frame[3 * side / 4].b == 255 && frame[3 * side / 4].r == 0);
+    assert(frame[0].r < 255 && frame[0].b < 255);
+    lamp::renderScene(siren, 600, size, frame);
+    assert(frame[side / 2].r == 255 && frame[0].b == 255);
     lamp::renderScene({lamp::Effect::Off, 1'401}, 1'401, size, frame);
     assert(std::all_of(frame.begin(), end, [](lamp::Rgb p) { return samePixel(p, {}); }));
 
@@ -147,15 +151,11 @@ void checkMatrixLayouts(lamp::MatrixSize size) {
 void checkInterludeAndPerlin(lamp::MatrixSize size) {
     using lamp::Effect;
     lamp::Playback playback{{Effect::FireTimer, 1'000, 10'000}};
+    // Interlude replaces the current scene and keeps looping instead of ending after one pass.
     playback.start({Effect::Interlude, 2'000});
     assert(playback.visibleScene(2'120).effect == Effect::Interlude);
-    assert(playback.remainingMs(2'120) == 8'880);
-    assert(playback.visibleScene(2'000 + lamp::kInterludeMs).effect == Effect::FireTimer);
-    playback.start({Effect::Interlude, 10'100});
-    assert(playback.visibleScene(10'800).effect == Effect::Interlude);
-    assert(playback.visibleScene(11'000).effect == Effect::Siren);
-    playback.start({Effect::Interlude, 11'100});
-    assert(playback.visibleScene(11'220).effect == Effect::Interlude);
+    assert(playback.visibleScene(60'000).effect == Effect::Interlude);
+    assert(playback.remainingMs(2'120) == 0);
     playback.start({Effect::Perlin, 11'300, lamp::kDefaultTimerMs, 1723});
     assert(playback.visibleScene(11'301).effect == Effect::Perlin);
     assert(playback.remainingMs(11'301) == 0);
@@ -166,8 +166,9 @@ void checkInterludeAndPerlin(lamp::MatrixSize size) {
     lamp::renderScene(interlude, 100, size, frame);
     lamp::renderScene(interlude, 800, size, reference);
     assert(sum(frame, &lamp::Rgb::r) > 0 && !sameFrame(frame, reference));
-    lamp::renderScene(interlude, lamp::kInterludeMs, size, frame);
-    assert(sum(frame, &lamp::Rgb::r) == 0 && sum(frame, &lamp::Rgb::b) == 0);
+    lamp::renderScene(interlude, lamp::kInterludeLoopMs * 5 + 100, size, frame);
+    lamp::renderScene(interlude, 100, size, reference);
+    assert(sameFrame(frame, reference));
     lamp::renderScene(playback.base, 11'300, size, frame);
     lamp::renderScene(playback.base, 12'300, size, reference);
     assert(!sameFrame(frame, reference));
@@ -232,7 +233,8 @@ int main() {
         for (auto effect : {lamp::Effect::Siren, lamp::Effect::Gradient, lamp::Effect::ColorCycle,
                             lamp::Effect::Perlin, lamp::Effect::Comets, lamp::Effect::Rain,
                             lamp::Effect::Helix, lamp::Effect::Confetti, lamp::Effect::Particles,
-                            lamp::Effect::Vortex, lamp::Effect::Lava, lamp::Effect::Pulse}) {
+                            lamp::Effect::Vortex, lamp::Effect::Lava, lamp::Effect::Pulse,
+                            lamp::Effect::Interlude}) {
             const uint32_t period = lamp::loopDurationMs(effect);
             assert(period > 0 && period % 50 == 0);
             lamp::Scene s{effect, 0, lamp::kDefaultTimerMs, 1723, blue};

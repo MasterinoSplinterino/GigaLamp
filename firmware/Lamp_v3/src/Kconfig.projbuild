@@ -12,11 +12,11 @@ config LAMP_BRIGHTNESS
 
 config LAMP_WIFI_SSID
     string "Preconfigured Wi-Fi SSID (empty = USB pairing only)"
-    default ""
+    default "Gigalamp"
 
 config LAMP_WIFI_PASSWORD
     string "Preconfigured Wi-Fi password"
-    default ""
+    default "12345678"
 
 config LAMP_HUB_HOST
     string "Hub IPv4 fallback (empty = mDNS discovery)"

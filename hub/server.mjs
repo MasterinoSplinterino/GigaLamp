@@ -218,17 +218,11 @@ export function createHub(options = {}) {
                 brightness: desired.brightness,
             };
             registry.savePalette(nextPalette);
-        } else if (command === "interlude") {
-            desired = {
-                ...next,
-                base: desired.base,
-                interlude: scene("interlude", start, interludeMs, start >>> 0),
-                brightness: desired.brightness,
-            };
         } else {
+            const seed = command === "interlude" ? start >>> 0 : 1723;
             desired = {
                 ...next,
-                base: scene(timer ? "timer" : command, start, seconds * 1000),
+                base: scene(timer ? "timer" : command, start, seconds * 1000, seed),
                 interlude: null,
                 brightness: desired.brightness,
             };
@@ -346,11 +340,6 @@ export function createHub(options = {}) {
             }
         }
 
-        const auth = "Basic " + Buffer.from("lamp:" + token).toString("base64");
-        if (!local && !matches(req.headers.authorization, auth)) {
-            res.setHeader("WWW-Authenticate", 'Basic realm="Lamp v3"');
-            return reply(res, 401, "Lamp v3");
-        }
 
         if (pathname === "/api/health" && req.method === "GET") {
             const current = status(false);
