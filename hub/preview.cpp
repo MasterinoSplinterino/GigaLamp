@@ -10,8 +10,9 @@ int main(int argc, char** argv) {
     const auto size = std::string_view(argv[2]) == "8" ? lamp::MatrixSize::Side8 : lamp::MatrixSize::Side16;
     const unsigned side = lamp::sideLength(size);
     const unsigned loop = lamp::loopDurationMs(effect);
-    const unsigned duration = effect == lamp::Effect::FireTimer ? 53000 : (loop ? loop : 8000);
-    lamp::Scene scene{effect, 0, 50000, 1723, color};
+    const unsigned duration = effect == lamp::Effect::FireTimer ? 53000
+        : (effect == lamp::Effect::Countdown ? lamp::kCountdownMs + 3600 : (loop ? loop : 8000));
+    lamp::Scene scene{effect, 0, effect == lamp::Effect::Countdown ? lamp::kCountdownMs : 50000, 1723, color};
     lamp::Frame frame{};
     static_assert(sizeof(lamp::Rgb) == 3);
     for (unsigned ms = 0; ms < duration; ms += 50) {

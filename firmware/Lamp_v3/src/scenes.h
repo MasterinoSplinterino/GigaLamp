@@ -67,6 +67,8 @@ enum class Effect {
     Vortex,
     Lava,
     Pulse,
+    Sparkler,
+    Countdown,
 };
 
 const char* effectName(Effect effect);
@@ -84,6 +86,7 @@ struct Scene {
 constexpr uint32_t kInterludeMs = 4'200;
 // Interlude runs as a regular looping scene: 16 beats of 550 ms bring the flash position and colour back to the start.
 constexpr uint32_t kInterludeLoopMs = 16 * 550;
+constexpr uint32_t kCountdownMs = 20'000;
 
 struct Playback {
     Scene base;

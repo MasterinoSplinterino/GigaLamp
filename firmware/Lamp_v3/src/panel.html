@@ -150,6 +150,7 @@ button:disabled { opacity:.55; cursor:default; }
         <button data-command="interlude" aria-pressed="false">Перебивка</button>
         <button data-command="siren" aria-pressed="false">Сирена</button>
         <button data-command="pulse" aria-pressed="false">Пульсация</button>
+        <button data-command="countdown" aria-pressed="false">Таймер 20 с</button>
         <button data-command="gradient" aria-pressed="false">Градиент</button>
         <button data-command="perlin" aria-pressed="false">Шум Перлина</button>
         <button data-command="color" aria-pressed="false">Смена цвета</button>
@@ -186,7 +187,7 @@ button:disabled { opacity:.55; cursor:default; }
   </div>
 </main>
 <script>
-const names = {timer:"Голубой огонь", interlude:"Перебивка", siren:"Красно-синяя сирена", pulse:"Пульсация", perlin:"Шум Перлина", gradient:"Градиент", color:"Смена цвета", off:"Погашена"};
+const names = {timer:"Голубой огонь", countdown:"Таймер 20 секунд", interlude:"Перебивка", siren:"Красно-синяя сирена", pulse:"Пульсация", sparkler:"Бенгальский огонь", perlin:"Шум Перлина", gradient:"Градиент", color:"Смена цвета", off:"Погашена"};
 const catalog = [
   ["comets", "Кометы", "Два цветных хвоста движутся навстречу"],
   ["rain", "Световой дождь", "Мятные капли падают с разной скоростью"],
@@ -194,7 +195,8 @@ const catalog = [
   ["confetti", "Конфетти", "Цветные искры вспыхивают и плавно гаснут"],
   ["particles", "Частицы", "Блуждающие светлячки с затухающим шлейфом"],
   ["vortex", "Смерч", "Вихревые ленты извиваются вокруг цилиндра"],
-  ["lava", "Лава", "Медленные раскалённые потоки лавы"]
+  ["lava", "Лава", "Медленные раскалённые потоки лавы"],
+  ["sparkler", "Бенгальский огонь", "Искрящаяся верхушка и тёплые искры, падающие вниз"]
 ];
 const usb = /^\/usb\/?$/.test(location.pathname);
 const local = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -300,8 +302,8 @@ let pending = false;
 let polling = false;
 let painted = "";
 
-function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
-  const key = effect + side + ":" + fireHue + ":" + palette;
+function drawMatrix(effect, side, fireHue = 211, palette = "blue", fill = 0) {
+  const key = effect + side + ":" + fireHue + ":" + palette + ":" + fill;
   if (painted === key) return;
   painted = key;
   const preset = paletteInfo.find(p => p[0] === palette);
@@ -326,10 +328,13 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
         vortex: Math.abs(Math.sin((u + v * .45) * Math.PI * 2)) < .32,
         lava: (Math.sin(u * 9 + v * 6) + Math.cos(v * 8 - u * 4)) > -.15,
         pulse: true,
+        sparkler: y >= side - 2 || (x * 7 + y * 11) % 13 < 2,
+        countdown: v <= fill,
         color: true
       }[effect];
       let hue;
       if (effect === "timer") hue = fireHue;
+      else if (effect === "sparkler") hue = 43;
       else if (effect === "siren") hue = x >= side / 2 ? 220 : 354;
       else if (baseHue === null) {
         hue = {interlude:34, perlin:166 + wave * 55, gradient:270 + v * 125, color:285, pulse:212,
@@ -354,7 +359,9 @@ function updateClock() {
   if (!usb) {
     const ease = n => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
     const fireHue = (212 + 148 * ease((38 - seconds) / 8)) % 360;
-    drawMatrix(current.effect, current.matrix, current.effect === "timer" ? fireHue : 211, current.palette || "blue");
+    const fill = current.effect === "countdown"
+      ? Math.round(Math.max(0, Math.min(1, 1 - (current.deadline - performance.now()) / 20000)) * 100) / 100 : 0;
+    drawMatrix(current.effect, current.matrix, current.effect === "timer" ? fireHue : 211, current.palette || "blue", fill);
   }
 }
 

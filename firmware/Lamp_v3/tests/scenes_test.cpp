@@ -128,6 +128,45 @@ void checkSirenAndModeSwitch(lamp::MatrixSize size) {
     assert(std::all_of(end, frame.end(), [&](lamp::Rgb p) { return samePixel(p, marker); }));
 }
 
+void checkSparklerAndCountdown(lamp::MatrixSize size) {
+    const auto side = lamp::sideLength(size);
+    const lamp::Scene sparkler{lamp::Effect::Sparkler, 0, lamp::kDefaultTimerMs, 0};
+    lamp::Frame frame{}, reference{};
+    lamp::renderScene(sparkler, 0, size, frame);
+    assert(frame[(side - 1) * side].r > 200 && frame[(side - 1) * side].b < 200);
+    for (const uint32_t elapsed : {1'000u, 1'500u}) {
+        lamp::renderScene(sparkler, elapsed, size, frame);
+        const unsigned y = side - 1 - elapsed * side / 2'000;
+        assert(frame[y * side].r > 130);
+    }
+    lamp::renderScene(sparkler, 0, size, frame);
+    lamp::renderScene(sparkler, 8'000, size, reference);
+    assert(sameFrame(frame, reference));
+
+    const lamp::Scene countdown{lamp::Effect::Countdown, 1'000, lamp::kCountdownMs, 1723};
+    lamp::Effect decoded{};
+    assert(lamp::parseEffect("sparkler", decoded) && decoded == lamp::Effect::Sparkler);
+    assert(lamp::parseEffect("countdown", decoded) && decoded == lamp::Effect::Countdown);
+    lamp::Playback playback{countdown};
+    assert(playback.remainingMs(1'000) == 20'000);
+    assert(playback.remainingMs(11'000) == 10'000);
+    assert(playback.remainingMs(21'000) == 0);
+    assert(playback.visibleScene(21'000).effect == lamp::Effect::Siren);
+
+    lamp::renderScene(countdown, 11'000, size, frame);
+    assert(sum(frame, &lamp::Rgb::b) > 0);
+    assert(std::all_of(frame.begin() + (side - 1) * side, frame.begin() + side * side,
+                       [](lamp::Rgb pixel) { return samePixel(pixel, {}); }));
+    lamp::renderScene(countdown, 20'000, size, frame);
+    assert(frame[(side - 1) * side].b > 0);
+    lamp::renderScene(countdown, 1'500, size, frame);
+    lamp::renderScene(countdown, 2'000, size, reference);
+    assert(sum(frame, &lamp::Rgb::b) > sum(reference, &lamp::Rgb::b));
+    lamp::renderScene(countdown, 21'000, size, frame);
+    lamp::renderScene({lamp::Effect::Siren, 21'000}, 21'000, size, reference);
+    assert(sameFrame(frame, reference));
+}
+
 void checkMatrixLayouts(lamp::MatrixSize size) {
     constexpr lamp::MatrixLayout defaultLayout{true, false, false, false};
     const auto side = lamp::sideLength(size);
@@ -179,11 +218,13 @@ void checkInterludeAndPerlin(lamp::MatrixSize size) {
 int main() {
     for (auto size : {lamp::MatrixSize::Side8, lamp::MatrixSize::Side16}) {
         checkFireTimer(size);
+        checkSparklerAndCountdown(size);
         checkSirenAndModeSwitch(size);
         checkMatrixLayouts(size);
         checkInterludeAndPerlin(size);
         for (auto effect : {lamp::Effect::Comets, lamp::Effect::Rain, lamp::Effect::Helix,
-                            lamp::Effect::Confetti, lamp::Effect::Particles, lamp::Effect::Vortex, lamp::Effect::Lava}) {
+                            lamp::Effect::Confetti, lamp::Effect::Particles, lamp::Effect::Vortex, lamp::Effect::Lava,
+                            lamp::Effect::Sparkler}) {
             lamp::Effect decoded{};
             assert(lamp::parseEffect(lamp::effectName(effect), decoded) && decoded == effect);
             lamp::Frame a{}, b{};
@@ -234,7 +275,7 @@ int main() {
                             lamp::Effect::Perlin, lamp::Effect::Comets, lamp::Effect::Rain,
                             lamp::Effect::Helix, lamp::Effect::Confetti, lamp::Effect::Particles,
                             lamp::Effect::Vortex, lamp::Effect::Lava, lamp::Effect::Pulse,
-                            lamp::Effect::Interlude}) {
+                            lamp::Effect::Sparkler, lamp::Effect::Interlude}) {
             const uint32_t period = lamp::loopDurationMs(effect);
             assert(period > 0 && period % 50 == 0);
             lamp::Scene s{effect, 0, lamp::kDefaultTimerMs, 1723, blue};

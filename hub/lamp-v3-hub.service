@@ -5,12 +5,16 @@ Wants=network-online.target bluetooth.service
 
 [Service]
 Type=simple
+User=lamp
 WorkingDirectory=/opt/lamp-v3
 ExecStart=/usr/bin/node /opt/lamp-v3/hub/server.mjs
 Restart=always
 RestartSec=2
 Environment=LAMP_HUB_PORT=8766
 Environment=LAMP_HUB_CONFIG=/var/lib/lamp-v3
+Environment=LAMP_HUB_SELF_UPDATE=1
+Environment=LAMP_GITHUB_RELEASE_REPO=
+EnvironmentFile=-/var/lib/lamp-v3/github.env
 NoNewPrivileges=true
 
 [Install]

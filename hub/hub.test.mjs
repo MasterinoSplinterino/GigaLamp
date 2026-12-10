@@ -71,6 +71,20 @@ try {
         assert.equal(cmd.status, 200, `command ${effect} failed`);
     }
 
+    const countdown = await req(hub.base, "/api/command", {
+        method: "POST",
+        headers: { "X-Lamp-Panel": "1" },
+        body: "countdown",
+    });
+    assert.equal(countdown.status, 200);
+    nowMs += 100;
+    const countdownStatus = await req(hub.base, "/api/status");
+    assert.equal(countdownStatus.json.effect, "countdown");
+    assert.equal(countdownStatus.json.remainingMs, 20_000);
+    const countdownSync = await syncLamp(lampA);
+    assert.equal(countdownSync.json.base.effect, "countdown");
+    assert.equal(countdownSync.json.base.durationMs, 20_000);
+
     // Acknowledge latest revision from both lamps
     const syncA2 = await syncLamp(lampA);
     const expectedAck = `${syncA2.json.epoch}/${syncA2.json.revision}`;
@@ -167,7 +181,7 @@ try {
     assert.equal(delOffline.json.total, 1);
 
     // 8. Preview endpoint serves new GyverLamp2 effects with custom palettes
-    for (const eff of ["gradient", "confetti", "particles", "vortex", "lava", "comets"]) {
+    for (const eff of ["gradient", "confetti", "particles", "vortex", "lava", "comets", "sparkler", "countdown"]) {
         const pBlue = await fetch(`${hub.base}/preview/frames/${eff}/16?palette=blue`);
         assert.equal(pBlue.status, 200, `preview ${eff} blue failed`);
         const pHex = await fetch(`${hub.base}/preview/frames/${eff}/16?palette=%230072ff`);
