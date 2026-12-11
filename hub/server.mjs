@@ -400,6 +400,9 @@ export function createHub(options = {}) {
                 const updated = registry.updateLamp(lampRoute[1], body ?? {});
                 if (!updated) return reply(res, 404, "Лампа не найдена.");
                 if (updated.error) return reply(res, 400, updated.error);
+                if (Object.hasOwn(body ?? {}, "brightness")) {
+                    desired = { ...desired, revision: desired.revision + 1, applyAtMs: clock() + leadMs };
+                }
                 return json(res, status(local));
             }
             if (req.method === "DELETE") {
