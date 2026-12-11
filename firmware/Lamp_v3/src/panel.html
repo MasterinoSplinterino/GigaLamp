@@ -316,17 +316,19 @@ let pending = false;
 let polling = false;
 let painted = "";
 
-function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
-  const key = effect + side + ":" + fireHue + ":" + palette;
+function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0) {
+  const key = effect + side + ":" + fireHue + ":" + palette + ":" + progress;
   if (painted === key) return;
   painted = key;
   const preset = paletteInfo.find(p => p[0] === palette);
   const baseHue = palette?.startsWith("#") ? hexToHue(palette) : (preset ? preset[3] : 212);
+  const height = progress * side;
   drawing.clearRect(0, 0, 100, 100);
   for (let y = 0; y < side; y++) {
+    const coverage = effect === "countdown" ? Math.max(0, Math.min(1, height - y)) : 1;
     for (let x = 0; x < side; x++) {
       const u = x / side;
-      const v = y / side;
+      const v = y / (effect === "countdown" ? Math.max(1, height) : side);
       const wave = Math.sin(u * 15 + v * 8) * 0.5 + 0.5;
       const lit = {
         timer: v + wave * 0.25 > 0.54,
@@ -358,7 +360,7 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
       } else {
         hue = (baseHue + (v - .5) * 28 + (wave - .5) * 24 + 360) % 360;
       }
-      drawing.fillStyle = lit ? "hsl(" + hue + " 88% " + (44 + 30 * wave) + "%)" : "#392550";
+      drawing.fillStyle = lit && coverage > 0 ? "hsl(" + hue + " 88% " + ((44 + 30 * wave) * coverage) + "%)" : "#392550";
       const step = 100 / side;
       drawing.fillRect(Math.round(x * step) + 1, Math.round(y * step) + 1, Math.round(step) - 2, Math.round(step) - 2);
     }
@@ -367,13 +369,15 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue") {
 
 function updateClock() {
   if (!current) return;
-  const seconds = Math.max(0, Math.ceil((current.deadline - performance.now()) / 1000));
+  const remainingMs = Math.max(0, current.deadline - performance.now());
+  const seconds = Math.ceil(remainingMs / 1000);
   count.hidden = !current.remainingMs;
   count.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   if (!usb) {
     const ease = n => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
     const fireHue = (212 + 148 * ease((38 - seconds) / 8)) % 360;
-    drawMatrix(current.effect, current.matrix, current.effect === "timer" ? fireHue : 211, current.palette || "blue");
+    const progress = current.effect === "countdown" ? Math.max(0, 1 - remainingMs / 20_000) : 0;
+    drawMatrix(current.effect, current.matrix, current.effect === "timer" ? fireHue : 211, current.palette || "blue", progress);
   }
 }
 

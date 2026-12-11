@@ -570,6 +570,27 @@ void renderCountdown(const Scene& scene, const ThemeSpec& theme, uint32_t elapse
             plotSpark(x, y, mix({}, mix(cooled, kWhite, heat), fade), side, frame);
         }
     }
+
+    // Stretch the fire and sparks downward as more of the cylinder is revealed.
+    const int height = static_cast<uint64_t>(elapsedMs) * (scale * 256) / scene.durationMs;
+    const int span = std::clamp(height, 256, top);
+    // In-place resampling is safe from top to bottom: all samples are at or below their destination.
+    for (int depth = 0; depth < scale; ++depth) {
+        const auto row = frame.begin() + (scale - 1 - depth) * scale;
+        const int coverage = std::clamp(height - depth * 256, 0, 256);
+        if (coverage == 0) {
+            std::fill_n(row, side, Rgb{});
+            continue;
+        }
+        const int source = depth * 256 * top / span;
+        const auto upper = frame.begin() + (scale - 1 - source / 256) * scale;
+        const auto lower = upper == frame.begin() ? upper : upper - scale;
+        const uint8_t fraction = source % 256;
+        const uint8_t intensity = smooth(coverage * 255 / 256);
+        for (unsigned x = 0; x < side; ++x) {
+            row[x] = mix({}, mix(upper[x], lower[x], fraction), intensity);
+        }
+    }
 }
 
 // Rotating beacon: a red beam and a blue beam on opposite sides sweep around the cylinder.

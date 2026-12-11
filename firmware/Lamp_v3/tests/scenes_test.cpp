@@ -156,28 +156,34 @@ void checkSparklerAndCountdown(lamp::MatrixSize size) {
 
     const auto topRow = frame.begin() + (side - 1) * side;
     const auto end = frame.begin() + side * side;
-    lamp::renderScene(countdown, 1'000, size, frame);
-    const auto flameEdge = frame.begin() + (side / 2) * side;
-    assert(std::all_of(frame.begin(), flameEdge, [](lamp::Rgb pixel) { return samePixel(pixel, {}); }));
-    assert(std::any_of(flameEdge, topRow, [](lamp::Rgb pixel) { return pixel.r >= 100; }));
+    const uint32_t rowMs = lamp::kCountdownMs / side;
+    const auto dark = [](lamp::Rgb pixel) { return samePixel(pixel, {}); };
+    lamp::renderScene(countdown, countdown.startMs, size, frame);
+    assert(std::all_of(frame.begin(), end, dark));
+    lamp::renderScene(countdown, countdown.startMs + rowMs / 2, size, frame);
+    assert(std::all_of(frame.begin(), topRow, dark));
+    assert(std::all_of(topRow, end, [](lamp::Rgb pixel) { return pixel.r > 0 && pixel.r < 160; }));
 
-    // At 15 ms only one spark has been emitted. Its white highlight spans the cylinder seam.
-    auto seam = countdown;
-    seam.seed = 0x6c2a982fu;
-    lamp::renderScene(seam, 1'015, size, frame);
-    const unsigned sparkRow = (side - side / 4 - 2) * side;
-    assert(frame[sparkRow].b > 10 && frame[sparkRow + side - 1].b > 10);
+    // At each row boundary the lower rows are still dark, including the sparks.
+    for (unsigned rows = 1; rows < side; ++rows) {
+        lamp::renderScene(countdown, countdown.startMs + rowMs * rows, size, frame);
+        const auto unlit = frame.begin() + (side - rows) * side;
+        assert(std::all_of(frame.begin(), unlit, dark));
+    }
 
-    // The full ring stays visible while sparks fall into the bottom quarter on both sides.
+    lamp::renderScene(countdown, countdown.startMs + 19'000, size, frame);
+    const unsigned sparkRow = (side / 2 - 1) * side;
+    assert(frame[sparkRow].b > 15 && frame[sparkRow + side - 1].b > 15);
+
+    // Sparks start reaching the lowest row near the deadline.
     std::array<bool, 2> lowerHalves{};
-    for (uint32_t t = 10'000; t < 11'000; t += 33) {
+    const uint64_t deadline = countdown.startMs + lamp::kCountdownMs;
+    for (uint64_t t = deadline - rowMs; t < deadline; t += 33) {
         lamp::renderScene(countdown, t, size, frame);
         assert(sum(frame, &lamp::Rgb::r) > sum(frame, &lamp::Rgb::b));
         assert(std::all_of(topRow, end, [](lamp::Rgb pixel) { return pixel.r >= 100; }));
-        for (unsigned y = 0; y < side / 4; ++y) {
-            for (unsigned x = 0; x < side; ++x) {
-                if (frame[y * side + x].r >= 20) lowerHalves[x >= side / 2] = true;
-            }
+        for (unsigned x = 0; x < side; ++x) {
+            if (frame[x].r >= 20) lowerHalves[x >= side / 2] = true;
         }
     }
     assert(lowerHalves[0] && lowerHalves[1]);
