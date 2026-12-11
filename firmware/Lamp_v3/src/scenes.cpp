@@ -750,7 +750,7 @@ Scene Playback::visibleScene(uint64_t nowMs) const {
         && nowMs - interlude.startMs < kInterludeMs && (!alarm || interlude.startMs >= deadline)) {
         return interlude;
     }
-    if (alarm) return {Effect::Siren, deadline};
+    if (alarm) return {base.effect == Effect::Countdown ? Effect::Interlude : Effect::Siren, deadline};
     return base;
 }
 
@@ -771,7 +771,7 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
         break;
     case Effect::Countdown:
         if (elapsedMs < scene.durationMs) renderCountdown(theme, elapsedMs, side, frame);
-        else renderSiren(elapsedMs - scene.durationMs, side, frame);
+        else renderInterlude(scene, theme, elapsedMs - scene.durationMs, side, frame);
         break;
     case Effect::Siren:
         renderSiren(elapsedMs, side, frame);

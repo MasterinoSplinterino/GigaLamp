@@ -37,7 +37,9 @@ export function createRegistry(configDir) {
             const rotation = [0, 90, 180, 270].includes(entry?.rotation) ? entry.rotation : 0;
             const mirror = entry?.mirror === true;
             const matrix = entry?.matrix === 8 || entry?.matrix === 16 ? entry.matrix : null;
-            if (slot && name) records.set(id, { slot, name, rotation, mirror, matrix });
+            const brightness = Number.isInteger(entry?.brightness) && entry.brightness >= 1 && entry.brightness <= 255
+                ? entry.brightness : null;
+            if (slot && name) records.set(id, { slot, name, rotation, mirror, matrix, brightness });
         }
     }
 
@@ -90,7 +92,7 @@ export function createRegistry(configDir) {
     function seen(id, info, now) {
         if (!records.has(id)) {
             const slot = nextFreeSlot();
-            records.set(id, { slot, name: defaultName(slot), rotation: 0, mirror: false, matrix: null });
+            records.set(id, { slot, name: defaultName(slot), rotation: 0, mirror: false, matrix: null, brightness: null });
             persistLamps();
         }
         live.set(id, { ...info, seen: now });
@@ -99,7 +101,12 @@ export function createRegistry(configDir) {
     function updateLamp(id, patch) {
         const existing = records.get(id);
         if (!existing) return null;
-        let { slot, name, rotation = 0, mirror = false, matrix = null } = existing;
+        let { slot, name, rotation = 0, mirror = false, matrix = null, brightness = null } = existing;
+        if (patch.brightness !== undefined) {
+            if (patch.brightness !== null && (!Number.isInteger(patch.brightness)
+                || patch.brightness < 1 || patch.brightness > 255)) return { error: "Яркость: от 1 до 255 или null." };
+            brightness = patch.brightness;
+        }
         if (patch.matrix !== undefined) {
             if (patch.matrix !== 8 && patch.matrix !== 16) return { error: "Размер матрицы: 8 или 16." };
             matrix = patch.matrix;
@@ -135,9 +142,9 @@ export function createRegistry(configDir) {
                 slot = nextSlot;
             }
         }
-        records.set(id, { slot, name, rotation, mirror, matrix });
+        records.set(id, { slot, name, rotation, mirror, matrix, brightness });
         persistLamps();
-        return { id, slot, name, rotation, mirror, matrix };
+        return { id, slot, name, rotation, mirror, matrix, brightness };
     }
 
     function removeLamp(id, now) {
@@ -183,6 +190,7 @@ export function createRegistry(configDir) {
         prune(now);
         const orientation = orientationOf(id);
         const matrixSetting = records.get(id)?.matrix ?? undefined;
+        const brightness = records.get(id)?.brightness ?? desired.brightness;
         const activeFind = finds.get(id);
         if (activeFind && now < activeFind.until) {
             return {
@@ -190,7 +198,7 @@ export function createRegistry(configDir) {
                 applyAtMs: activeFind.startMs,
                 base: { effect: "siren", startMs: activeFind.startMs, durationMs: FIND_DURATION_MS, seed: 1 },
                 interlude: null,
-                brightness: Math.max(desired.brightness, 160),
+                brightness: Math.max(brightness, 160),
                 epoch: activeFind.epoch,
                 hubNowMs: now,
                 orientation,
@@ -210,7 +218,7 @@ export function createRegistry(configDir) {
         const base = desired.base?.effect === "interlude" ? wave(desired.base) : desired.base;
         const interlude = wave(desired.interlude);
 
-        return { ...desired, base, interlude, epoch, hubNowMs: now, orientation, matrix: matrixSetting, update };
+        return { ...desired, base, interlude, brightness, epoch, hubNowMs: now, orientation, matrix: matrixSetting, update };
     }
 
     function listLamps(now, expectedAck, updatesList = []) {
@@ -232,6 +240,7 @@ export function createRegistry(configDir) {
                     online: !!client,
                     applied: !!client && (finding || client.ack === expectedAck),
                     matrix: client?.matrix ?? meta.matrix ?? 16,
+                    brightness: meta.brightness ?? null,
                     firmware: client?.firmware ?? upd?.firmware ?? null,
                     confirmed: client?.confirmed ?? upd?.confirmed ?? false,
                     finding,

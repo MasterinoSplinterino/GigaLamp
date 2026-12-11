@@ -182,7 +182,8 @@ export function createHub(options = {}) {
         const timed = base.effect === "timer" || base.effect === "countdown";
         const remainingMs = timed ? Math.max(0, deadline - now) : 0;
         const alarm = timed && remainingMs === 0;
-        let effect = alarm ? "siren" : base.effect;
+        const finishedEffect = base.effect === "countdown" ? "interlude" : "siren";
+        let effect = alarm ? finishedEffect : base.effect;
         if (interlude && now >= interlude.startMs && now < interlude.startMs + interludeMs
             && (!alarm || interlude.startMs >= deadline)) effect = "interlude";
         const expectedAck = epoch + "/" + desired.revision;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createRegistry } from "./registry.mjs";
 
-test("per-lamp rotation, mirror and matrix size are saved and sent to the lamp", () => {
+test("per-lamp rotation, mirror, matrix size and brightness are saved and sent to the lamp", () => {
     const dir = mkdtempSync(join(tmpdir(), "lamp-registry-test-"));
     try {
         const registry = createRegistry(dir);
@@ -24,6 +24,15 @@ test("per-lamp rotation, mirror and matrix size are saved and sent to the lamp",
         reloaded.updateLamp(id, { matrix: 8 });
         assert.equal(reloaded.payloadForLamp(id, { interlude: null }, "e", 1000).matrix, 8);
         assert.equal(createRegistry(dir).listLamps(1000, "").find(l => l.id === id).matrix, 8);
+        assert.equal(reloaded.updateLamp(id, { brightness: 0 }).error, "Яркость: от 1 до 255 или null.");
+        reloaded.updateLamp(id, { brightness: 90 });
+        assert.equal(reloaded.payloadForLamp(id, { interlude: null, brightness: 100 }, "e", 1000).brightness, 90);
+        const saved = createRegistry(dir);
+        assert.equal(saved.listLamps(1000, "").find(l => l.id === id).brightness, 90);
+        assert.equal(saved.payloadForLamp(id, { interlude: null, brightness: 100 }, "e", 1000).brightness, 90);
+        saved.updateLamp(id, { brightness: null });
+        assert.equal(saved.payloadForLamp(id, { interlude: null, brightness: 100 }, "e", 1000).brightness, 100);
+        assert.equal(createRegistry(dir).listLamps(1000, "").find(l => l.id === id).brightness, null);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

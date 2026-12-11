@@ -113,6 +113,10 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .dot { width:8px; height:8px; border-radius:50%; background:#a798ae; flex:none; }
 .dot.on { background:#397755; }
 .lamp-sub { font-size:.75rem; color:var(--quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lamp-brightness { display:flex; align-items:center; gap:6px; margin-top:5px; }
+.lamp-brightness input { width:110px; min-height:24px; accent-color:var(--purple); }
+.lamp-brightness output { min-width:34px; color:var(--quiet); font-size:.75rem; font-variant-numeric:tabular-nums; }
+.lamp-brightness button { min-height:26px; padding:2px 7px; font-size:.72rem; }
 .lamp-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
 .lamp-actions button { min-height:34px; padding:4px 9px; font-size:.8rem; }
 .lamp-actions button.finding { background:var(--purple); color:#fff; border-color:var(--purple); }
@@ -479,7 +483,7 @@ function renderFleet(state) {
   const list = Array.isArray(state.lamps) ? state.lamps : [];
   fleetTitle.textContent = list.length ? "Лампы (" + state.online + "/" + list.length + ")" : "Лампы";
   lanUrl.textContent = state.lanUrl ? "Пульт в сети: " + state.lanUrl : "";
-  const sig = JSON.stringify(list);
+  const sig = JSON.stringify([state.brightness, list]);
   if (sig === fleetSignature) return;
   fleetSignature = sig;
   fleetList.textContent = "";
@@ -513,7 +517,33 @@ function renderFleet(state) {
       lamp.id.slice(-4)
     ].filter(Boolean);
     sub.textContent = bits.join(" · ");
-    meta.append(title, sub);
+    const brightnessRow = document.createElement("div");
+    brightnessRow.className = "lamp-brightness";
+    const lampBrightness = document.createElement("input");
+    lampBrightness.type = "range";
+    lampBrightness.min = "1";
+    lampBrightness.max = "255";
+    lampBrightness.step = "1";
+    lampBrightness.value = lamp.brightness ?? state.brightness ?? 64;
+    lampBrightness.title = "Яркость именно этой лампы";
+    lampBrightness.setAttribute("aria-label", "Яркость " + lamp.name);
+    const lampBrightnessValue = document.createElement("output");
+    const showLampBrightness = () => {
+      lampBrightnessValue.value = Math.round(lampBrightness.value / 255 * 100) + "%";
+    };
+    showLampBrightness();
+    lampBrightness.addEventListener("input", showLampBrightness);
+    lampBrightness.addEventListener("change", () => {
+      lampAction("/api/lamps/" + lamp.id, "POST", {brightness: Number(lampBrightness.value)});
+    });
+    const commonBrightness = document.createElement("button");
+    commonBrightness.type = "button";
+    commonBrightness.textContent = "Общая";
+    commonBrightness.title = "Использовать общую яркость хаба";
+    commonBrightness.disabled = lamp.brightness === null;
+    commonBrightness.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {brightness: null});
+    brightnessRow.append(lampBrightness, lampBrightnessValue, commonBrightness);
+    meta.append(title, sub, brightnessRow);
     const actions = document.createElement("div");
     actions.className = "lamp-actions";
     const findBtn = document.createElement("button");

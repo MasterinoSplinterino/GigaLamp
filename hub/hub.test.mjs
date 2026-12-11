@@ -84,6 +84,10 @@ try {
     const countdownSync = await syncLamp(lampA);
     assert.equal(countdownSync.json.base.effect, "countdown");
     assert.equal(countdownSync.json.base.durationMs, 20_000);
+    nowMs += 20_000;
+    const expiredCountdown = await req(hub.base, "/api/status");
+    assert.equal(expiredCountdown.json.effect, "interlude");
+    assert.equal(expiredCountdown.json.remainingMs, 0);
 
     // Acknowledge latest revision from both lamps
     const syncA2 = await syncLamp(lampA);
@@ -154,6 +158,21 @@ try {
     assert.equal(pal.json.palette, "#0088ff");
     const syncWithColor = await syncLamp(lampA);
     assert.equal(syncWithColor.json.base.color, "#0088ff");
+    const individualBrightness = await req(hub.base, `/api/lamps/${lampA}`, {
+        method: "POST",
+        headers: { "X-Lamp-Panel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ brightness: 42 }),
+    });
+    assert.equal(individualBrightness.status, 200);
+    assert.equal(individualBrightness.json.lamps.find(lamp => lamp.id === lampA).brightness, 42);
+    assert.equal((await syncLamp(lampA)).json.brightness, 42);
+    assert.equal((await syncLamp(lampB)).json.brightness, 140);
+    await req(hub.base, `/api/lamps/${lampA}`, {
+        method: "POST",
+        headers: { "X-Lamp-Panel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ brightness: null }),
+    });
+    assert.equal((await syncLamp(lampA)).json.brightness, 140);
 
     // Cannot delete online lamp
     const delOnline = await req(hub.base, `/api/lamps/${lampA}`, {

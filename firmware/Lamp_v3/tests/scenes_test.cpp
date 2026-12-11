@@ -151,7 +151,7 @@ void checkSparklerAndCountdown(lamp::MatrixSize size) {
     assert(playback.remainingMs(1'000) == 20'000);
     assert(playback.remainingMs(11'000) == 10'000);
     assert(playback.remainingMs(21'000) == 0);
-    assert(playback.visibleScene(21'000).effect == lamp::Effect::Siren);
+    assert(playback.visibleScene(21'000).effect == lamp::Effect::Interlude);
 
     lamp::renderScene(countdown, 11'000, size, frame);
     assert(sum(frame, &lamp::Rgb::b) > 0);
@@ -163,7 +163,9 @@ void checkSparklerAndCountdown(lamp::MatrixSize size) {
     lamp::renderScene(countdown, 2'000, size, reference);
     assert(sum(frame, &lamp::Rgb::b) > sum(reference, &lamp::Rgb::b));
     lamp::renderScene(countdown, 21'000, size, frame);
-    lamp::renderScene({lamp::Effect::Siren, 21'000}, 21'000, size, reference);
+    lamp::renderScene({lamp::Effect::Interlude, 21'000}, 21'000, size, reference);
+    assert(sameFrame(frame, reference));
+    lamp::renderScene(countdown, 21'000 + lamp::kInterludeLoopMs, size, frame);
     assert(sameFrame(frame, reference));
 }
 
