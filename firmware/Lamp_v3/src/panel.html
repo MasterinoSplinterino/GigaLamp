@@ -74,6 +74,8 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .sizes { display: flex; gap: 6px; }
 .sizes button { min-width: 64px; }
 #notice { min-height: 1.4em; color: #8d3225; font-size: .88rem; }
+#onboarding { color: var(--quiet); font-size: .88rem; }
+#onboarding[data-stage="error"] { color: #8d3225; }
 @media (max-width: 670px) {
   main { padding-top: 17px; }
   header { margin-bottom: 12px; }
@@ -177,6 +179,7 @@ button:disabled { opacity:.55; cursor:default; }
         </div>
       </div>
       <p id="notice" role="status"></p>
+      <p id="onboarding" role="status" hidden></p>
       <section class="fleet" id="fleet" aria-label="Подключённые лампы" hidden>
         <div class="fleet-head"><h2 id="fleet-title">Лампы</h2><span class="lan-url" id="lan-url"></span></div>
         <div id="fleet-list"></div>
@@ -375,6 +378,10 @@ function setState(state) {
   }
   document.querySelector(".settings").hidden = !!state.hub;
   document.querySelector("#pair").hidden = !(state.hub && ["localhost", "127.0.0.1"].includes(location.hostname));
+  const onboarding = document.querySelector("#onboarding");
+  onboarding.hidden = !state.hub || !state.onboarding;
+  onboarding.textContent = state.onboarding?.message || "";
+  onboarding.dataset.stage = state.onboarding?.stage || "";
   renderFleet(state);
   effectLabel.textContent = names[state.effect] || "—";
   const pal = state.palette || "blue";

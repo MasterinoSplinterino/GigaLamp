@@ -3,18 +3,23 @@ import json
 import re
 import sys
 import time
+from contextlib import contextmanager
 
 import serial
 from serial.tools import list_ports
+from usb_lock import port_lock
 
 
+@contextmanager
 def open_lamp(port=None):
     if not port:
         ports = [p.device for p in list_ports.comports() if (p.vid, p.pid) == (0x303A, 0x1001)]
         if len(ports) != 1:
             raise serial.SerialException("Select one ESP USB port")
         port = ports[0]
-    return serial.Serial(port, 115200, timeout=0.15, write_timeout=0.5, exclusive=True)
+    with port_lock(port):
+        with serial.Serial(port, 115200, timeout=0.15, write_timeout=0.5, exclusive=True) as lamp:
+            yield lamp
 
 
 def read_frame(command, port):

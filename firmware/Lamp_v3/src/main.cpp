@@ -347,7 +347,10 @@ void pollCommands() {
     for (int i = 0; i < bytes; ++i) {
         if (input[i] == '\r' || input[i] == '\n') {
             if (tooLong) std::puts("Command too long");
-            else if (length != 0) handleSerial({line, length});
+            else if (length != 0) {
+                handleSerial({line, length});
+                std::fflush(stdout);
+            }
             length = 0;
             tooLong = false;
         } else if (length < sizeof(line)) {

@@ -1,0 +1,18 @@
+[Unit]
+Description=Lamp v3 automatic USB firmware and Wi-Fi setup
+After=lamp-v3-hub.service
+Wants=lamp-v3-hub.service
+
+[Service]
+Type=simple
+User=lamp
+WorkingDirectory=/opt/lamp-v3
+ExecStart=/usr/bin/python3 /opt/lamp-v3/hub/onboard.py
+Restart=on-failure
+RestartSec=5
+Environment=LAMP_HUB_CONFIG=/var/lib/lamp-v3
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

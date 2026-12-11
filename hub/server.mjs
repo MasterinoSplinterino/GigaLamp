@@ -60,6 +60,14 @@ function matches(a, b) {
     return bytes.length === expected.length && timingSafeEqual(bytes, expected);
 }
 
+function onboardingStatus(configDir) {
+    try {
+        const value = JSON.parse(readFileSync(join(configDir, "onboarding-status.json"), "utf8"));
+        return { stage: value.stage, message: value.message, device: value.device, version: value.version,
+            updatedAt: value.updatedAt };
+    } catch { return null; }
+}
+
 function reply(res, code, body, type = "text/plain; charset=utf-8") {
     res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
     res.end(body);
@@ -184,6 +192,7 @@ export function createHub(options = {}) {
             brightness: desired.brightness,
             palette: currentPalette,
             lamps,
+            onboarding: onboardingStatus(configDir),
         };
         if (includeLocalMeta) {
             const addr = pairingAddress();

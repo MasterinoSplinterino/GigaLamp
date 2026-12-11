@@ -11,14 +11,17 @@ fi
 USER_NAME="${LAMP_HUB_USER:-$USER}"
 if ! command -v avahi-publish >/dev/null 2>&1 \
     || ! command -v bluetoothctl >/dev/null 2>&1 \
-    || ! python3 -c 'import dbus; import gi' >/dev/null 2>&1; then
+    || ! python3 -c 'import dbus; import gi; import serial; import esptool' >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update
-    sudo apt-get install -y avahi-daemon avahi-utils bluetooth bluez python3-dbus python3-gi
+    sudo apt-get install -y avahi-daemon avahi-utils bluetooth bluez python3-dbus python3-gi python3-serial esptool
   else
-    echo "Установите Avahi, BlueZ, python3-dbus и python3-gi." >&2
+    echo "Установите Avahi, BlueZ, python3-dbus, python3-gi, python3-serial и esptool." >&2
     exit 1
   fi
+fi
+if getent group dialout >/dev/null 2>&1; then
+  sudo usermod -a -G dialout "$USER_NAME"
 fi
 if getent group bluetooth >/dev/null 2>&1; then
   sudo usermod -a -G bluetooth "$USER_NAME"
@@ -53,6 +56,30 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 EOF
 
+sudo tee /etc/systemd/system/lamp-v3-onboard.service >/dev/null <<EOF
+[Unit]
+Description=Lamp v3 automatic USB firmware and Wi-Fi setup
+After=lamp-v3-hub.service
+Wants=lamp-v3-hub.service
+
+[Service]
+Type=simple
+User=${USER_NAME}
+WorkingDirectory=${REPO_DIR}
+ExecStart=/usr/bin/python3 ${REPO_DIR}/hub/onboard.py
+Restart=on-failure
+RestartSec=5
+Environment=LAMP_HUB_CONFIG=${CONFIG_DIR}
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 sudo systemctl daemon-reload
-sudo systemctl enable --now lamp-v3-hub.service
+sudo systemctl enable lamp-v3-hub.service lamp-v3-onboard.service
+sudo systemctl restart lamp-v3-hub.service
+sudo systemctl restart lamp-v3-onboard.service
 echo "Сервис lamp-v3-hub запущен. Токен пульта: ${CONFIG_DIR}/hub-token"
+echo "Автонастройка USB: ${CONFIG_DIR}/onboarding.json и ${CONFIG_DIR}/usb-firmware/manifest.json"
