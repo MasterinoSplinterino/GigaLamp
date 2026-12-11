@@ -32,7 +32,7 @@ constexpr int64_t kFrameIntervalUs = 1'000'000 / 30;
 constexpr uint32_t kFireSeed = 1723;
 constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
-constexpr char kHelp[] = "Commands: timer [seconds], interlude, perlin, gradient, color, pulse, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, wifi, join <JSON>, help";
+constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
 constexpr char kBrightnessKey[] = "brightness";
@@ -262,6 +262,7 @@ const char* applyCommand(std::string_view command) {
     } else if (!lamp::parseEffect(command, effect)) {
         return "Unknown command";
     }
+    if (effect == Effect::Countdown) durationMs = lamp::kCountdownMs;
     const auto seed = effect == Effect::Interlude ? static_cast<uint32_t>(now) : kFireSeed;
     playback.start({effect, now, durationMs, seed, activeColor});
     pendingShow.reset();

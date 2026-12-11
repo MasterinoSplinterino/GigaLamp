@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { previewFrames } from "./preview.mjs";
 import { startBleBridge } from "./ble.mjs";
 import { startHubAdvertisement } from "./discovery.mjs";
+import { startFirmwareUpdates, startSelfUpdate } from "./github-updates.mjs";
 import { createRegistry } from "./registry.mjs";
 import { downloadImage, offerUpdate, onLampSync, updateList } from "./updates.mjs";
 
@@ -19,7 +20,7 @@ const usbBridge = fileURLToPath(new URL("./lamp_usb.py", import.meta.url));
 const runFile = promisify(execFile);
 
 export const HUB_EFFECTS = new Set([
-    "gradient", "color", "pulse", "siren", "off", "perlin",
+    "gradient", "color", "pulse", "sparkler", "countdown", "siren", "off", "perlin",
     "comets", "rain", "helix", "confetti", "particles", "vortex", "lava",
 ]);
 
@@ -172,8 +173,9 @@ export function createHub(options = {}) {
         if (now >= desired.applyAtMs) active = desired;
         const { base, interlude } = active;
         const deadline = base.startMs + base.durationMs;
-        const remainingMs = base.effect === "timer" ? Math.max(0, deadline - now) : 0;
-        const alarm = base.effect === "timer" && remainingMs === 0;
+        const timed = base.effect === "timer" || base.effect === "countdown";
+        const remainingMs = timed ? Math.max(0, deadline - now) : 0;
+        const alarm = timed && remainingMs === 0;
         let effect = alarm ? "siren" : base.effect;
         if (interlude && now >= interlude.startMs && now < interlude.startMs + interludeMs
             && (!alarm || interlude.startMs >= deadline)) effect = "interlude";
@@ -229,9 +231,10 @@ export function createHub(options = {}) {
             registry.savePalette(nextPalette);
         } else {
             const seed = command === "interlude" ? start >>> 0 : 1723;
+            const durationMs = command === "countdown" ? 20_000 : seconds * 1000;
             desired = {
                 ...next,
-                base: scene(timer ? "timer" : command, start, seconds * 1000, seed),
+                base: scene(timer ? "timer" : command, start, durationMs, seed),
                 interlude: null,
                 brightness: desired.brightness,
             };
@@ -410,12 +413,12 @@ export function createHub(options = {}) {
         else res.destroy();
     }));
 
-    return { server, token, port, configDir };
+    return { server, token, port, configDir, clients: registry.clients };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-    const { server, port, configDir } = createHub();
+    const { server, port, configDir, clients } = createHub();
     const advertisement = startHubAdvertisement(port);
     const ble = startBleBridge(port, configDir);
     server.listen(port, "0.0.0.0", () => console.log("Lamp hub at http://127.0.0.1:" + port + "/"));
@@ -429,7 +432,19 @@ if (isMain) {
         }).listen(previewPort, "127.0.0.1");
     }
 
+    const firmwareUpdates = startFirmwareUpdates({
+        repo: process.env.LAMP_GITHUB_RELEASE_REPO,
+        token: process.env.GH_TOKEN,
+        clients,
+    });
+    const selfUpdate = process.env.LAMP_HUB_SELF_UPDATE === "1" ? startSelfUpdate({
+        repoDir: fileURLToPath(new URL("..", import.meta.url)),
+        onUpdated: () => shutdown(),
+    }) : { stop() {} };
+
     const shutdown = () => {
+        firmwareUpdates.stop();
+        selfUpdate.stop();
         advertisement.stop();
         ble.stop();
         redirectServer?.close();

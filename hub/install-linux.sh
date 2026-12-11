@@ -2,9 +2,18 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if ! command -v node >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y nodejs git
+  else
+    echo "Установите Node.js 18+ и Git, затем повторите." >&2
+    exit 1
+  fi
+fi
 NODE_BIN="$(command -v node || true)"
-if [[ -z "$NODE_BIN" ]]; then
-  echo "Node.js 18+ не найден. Установите Node.js и повторите." >&2
+if [[ -z "$NODE_BIN" ]] || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)'; then
+  echo "Нужен Node.js 18 или новее." >&2
   exit 1
 fi
 
@@ -35,6 +44,12 @@ sudo mkdir -p "$CONFIG_DIR"
 sudo chown "$USER_NAME:$USER_NAME" "$CONFIG_DIR"
 sudo chmod 700 "$CONFIG_DIR"
 
+if [[ -n "${LAMP_GITHUB_TOKEN:-}" ]]; then
+  printf 'GH_TOKEN=%s\n' "$LAMP_GITHUB_TOKEN" | sudo tee "$CONFIG_DIR/github.env" >/dev/null
+  sudo chown "$USER_NAME:$USER_NAME" "$CONFIG_DIR/github.env"
+  sudo chmod 600 "$CONFIG_DIR/github.env"
+fi
+
 sudo tee "$SERVICE_PATH" >/dev/null <<EOF
 [Unit]
 Description=Lamp v3 Controlling Hub
@@ -50,6 +65,9 @@ Restart=always
 RestartSec=2
 Environment=LAMP_HUB_PORT=${LAMP_HUB_PORT:-8766}
 Environment=LAMP_HUB_CONFIG=${CONFIG_DIR}
+Environment=LAMP_HUB_SELF_UPDATE=${LAMP_HUB_SELF_UPDATE:-1}
+Environment=LAMP_GITHUB_RELEASE_REPO=${LAMP_GITHUB_RELEASE_REPO:-}
+EnvironmentFile=-${CONFIG_DIR}/github.env
 NoNewPrivileges=true
 
 [Install]

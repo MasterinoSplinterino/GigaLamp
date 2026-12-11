@@ -14,6 +14,7 @@ constexpr struct { Effect effect; const char* name; } effectNames[]{
     {Effect::Interlude, "interlude"}, {Effect::Comets, "comets"}, {Effect::Rain, "rain"},
     {Effect::Helix, "helix"}, {Effect::Confetti, "confetti"}, {Effect::Particles, "particles"},
     {Effect::Vortex, "vortex"}, {Effect::Lava, "lava"}, {Effect::Pulse, "pulse"},
+    {Effect::Sparkler, "sparkler"}, {Effect::Countdown, "countdown"},
 };
 constexpr struct { ColorTheme theme; const char* name; } colorNames[]{
     {ColorTheme::Blue, "blue"}, {ColorTheme::Cyan, "cyan"}, {ColorTheme::Violet, "violet"},
@@ -59,10 +60,12 @@ uint32_t loopDurationMs(Effect effect) {
     case Effect::Confetti:
     case Effect::Particles:
     case Effect::Vortex:
-    case Effect::Lava: return 8'000;
+    case Effect::Lava:
+    case Effect::Sparkler: return 8'000;
     case Effect::Interlude: return kInterludeLoopMs;
     case Effect::Off:
-    case Effect::FireTimer: return 0;
+    case Effect::FireTimer:
+    case Effect::Countdown: return 0;
     }
     return 0;
 }
@@ -460,6 +463,40 @@ void renderPulse(const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Fram
     std::fill_n(frame.begin(), side * side, mix({}, base, level));
 }
 
+void renderSparkler(uint64_t elapsedMs, uint32_t seed, unsigned side, Frame& frame) {
+    constexpr uint32_t kLoopMs = 8'000;
+    constexpr uint32_t kFallMs = 2'000;
+    const uint32_t now = static_cast<uint32_t>(elapsedMs % kLoopMs);
+    std::fill_n(frame.begin(), side * side, Rgb{});
+    for (unsigned x = 0; x < side; ++x) {
+        const uint8_t flicker = 70 + hash(x, now / 50, seed) * 185 / 255;
+        for (unsigned y = side - 2; y < side; ++y) {
+            frame[y * side + x] = mix({}, {255, 222, 145}, flicker);
+        }
+        const uint32_t offset = (hash(x, 0, seed) * 8 + x * 137) % kFallMs;
+        const uint32_t age = (now + offset) % kFallMs;
+        const unsigned y = side - 1 - age * side / kFallMs;
+        const uint8_t head = 255 - age * 150 / kFallMs;
+        frame[y * side + x] = mix({}, {255, 240, 190}, head);
+        for (unsigned trail = 1; trail <= 2 && y + trail < side; ++trail) {
+            const auto index = (y + trail) * side + x;
+            frame[index] = mix(frame[index], {255, 202, 112}, head / (trail + 1));
+        }
+    }
+}
+
+void renderCountdown(const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Frame& frame) {
+    const uint32_t elapsed = static_cast<uint32_t>(std::min<uint64_t>(elapsedMs, kCountdownMs));
+    const uint8_t pulse = 80 + wave((elapsed % 1'000) * 256 / 1'000) * 175 / 255;
+    const uint32_t fill = elapsed * side * 255 / kCountdownMs;
+    for (unsigned y = 0; y < side; ++y) {
+        const int coverage = std::clamp(static_cast<int>(fill) - static_cast<int>(y * 255), 0, 255);
+        const Rgb color = theme.rainbow ? spectrum(static_cast<uint8_t>(y * 256 / side)) : theme.mid;
+        const uint8_t level = coverage * pulse / 255;
+        for (unsigned x = 0; x < side; ++x) frame[y * side + x] = mix({}, color, level);
+    }
+}
+
 // Rotating beacon: a red beam and a blue beam on opposite sides sweep around the cylinder.
 void renderSiren(uint64_t elapsedMs, unsigned side, Frame& frame) {
     constexpr int circle = kMaxSide * 256;
@@ -701,13 +738,13 @@ void Playback::start(Scene scene) {
 }
 
 uint32_t Playback::remainingMs(uint64_t nowMs) const {
-    if (base.effect != Effect::FireTimer) return 0;
+    if (base.effect != Effect::FireTimer && base.effect != Effect::Countdown) return 0;
     const uint64_t elapsed = nowMs >= base.startMs ? nowMs - base.startMs : 0;
     return elapsed < base.durationMs ? base.durationMs - elapsed : 0;
 }
 
 Scene Playback::visibleScene(uint64_t nowMs) const {
-    const bool alarm = base.effect == Effect::FireTimer && remainingMs(nowMs) == 0;
+    const bool alarm = (base.effect == Effect::FireTimer || base.effect == Effect::Countdown) && remainingMs(nowMs) == 0;
     const uint64_t deadline = base.startMs + base.durationMs;
     if (interlude.effect == Effect::Interlude && nowMs >= interlude.startMs
         && nowMs - interlude.startMs < kInterludeMs && (!alarm || interlude.startMs >= deadline)) {
@@ -731,6 +768,10 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
         } else {
             renderSiren(elapsedMs - scene.durationMs, side, frame);
         }
+        break;
+    case Effect::Countdown:
+        if (elapsedMs < scene.durationMs) renderCountdown(theme, elapsedMs, side, frame);
+        else renderSiren(elapsedMs - scene.durationMs, side, frame);
         break;
     case Effect::Siren:
         renderSiren(elapsedMs, side, frame);
@@ -761,6 +802,9 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
         break;
     case Effect::Pulse:
         renderPulse(theme, elapsedMs, side, frame);
+        break;
+    case Effect::Sparkler:
+        renderSparkler(elapsedMs, scene.seed, side, frame);
         break;
     case Effect::Interlude:
         renderInterlude(scene, theme, elapsedMs, side, frame);

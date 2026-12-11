@@ -58,6 +58,24 @@ export function downloadImage(lampId, attempt) {
     return image;
 }
 
+export function stageUpdate(image, signature, lampId, clients) {
+    if (!clients.has(lampId)) throw Object.assign(Error("Лампа не на связи."), { status: 409 });
+    if (!validSignature(image, signature)) throw Object.assign(Error("Проверка подписи не прошла."), { status: 400 });
+    let version;
+    try { version = imageVersion(image); } catch (error) { throw Object.assign(error, { status: 400 }); }
+    const lamp = clients.get(lampId);
+    if (!lamp?.confirmed || !/^[1-9][0-9]{0,8}$/.test(lamp.firmware ?? "") || Number(version) <= Number(lamp.firmware)) {
+        throw Object.assign(Error("Нужна более новая версия и подтверждённая OTA-прошивка на плате."), { status: 409 });
+    }
+    if (["queued", "transferring"].includes(currentJob(lampId)?.state)) {
+        throw Object.assign(Error("Уже выполняется обновление."), { status: 409 });
+    }
+    const offer = { id: randomBytes(8).toString("hex"), version, size: image.length,
+                    hash: createHash("sha256").update(image).digest("hex"), signature };
+    jobs.set(lampId, { offer, image, state: "queued", expires: Date.now() + 180000 });
+    return offer;
+}
+
 export async function offerUpdate(req, res, lampId, clients, reply) {
     if (!clients.has(lampId)) return reply(res, 409, "Лампа не на связи.");
     const declared = Number(req.headers["content-length"]);
@@ -70,17 +88,11 @@ export async function offerUpdate(req, res, lampId, clients, reply) {
         chunks.push(chunk);
     }
     const image = Buffer.concat(chunks);
-    const signature = req.headers["x-lamp-signature"];
-    if (length !== declared || !validSignature(image, signature)) return reply(res, 400, "Проверка подписи не прошла.");
-    let version;
-    try { version = imageVersion(image); } catch (e) { return reply(res, 400, e.message); }
-    const lamp = clients.get(lampId);
-    if (!lamp?.confirmed || !/^[1-9][0-9]{0,8}$/.test(lamp.firmware ?? "") || Number(version) <= Number(lamp.firmware)) {
-        return reply(res, 409, "Нужна более новая версия и подтверждённая OTA-прошивка на плате.");
+    if (length !== declared) return reply(res, 400, "Недопустимый размер прошивки.");
+    try {
+        const offer = stageUpdate(image, req.headers["x-lamp-signature"], lampId, clients);
+        return reply(res, 202, JSON.stringify({ id: offer.id, version: offer.version }), "application/json");
+    } catch (error) {
+        return reply(res, error.status ?? 400, error.message);
     }
-    if (["queued","transferring"].includes(currentJob(lampId)?.state)) return reply(res, 409, "Уже выполняется обновление.");
-    const offer = { id: randomBytes(8).toString("hex"), version, size: image.length,
-                    hash: createHash("sha256").update(image).digest("hex"), signature };
-    jobs.set(lampId, { offer, image, state: "queued", expires: Date.now() + 180000 });
-    return reply(res, 202, JSON.stringify({ id: offer.id, version }), "application/json");
 }
