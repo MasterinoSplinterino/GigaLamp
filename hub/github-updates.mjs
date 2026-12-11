@@ -33,7 +33,7 @@ export async function fetchFirmwareRelease({ repo, token, baseUrl = "https://api
     if (cached?.tag === release.tag_name) return cached;
     const manifestAsset = release.assets?.find(asset => asset.name === "lamp-release.json");
     if (!manifestAsset?.url) throw Error("В последнем релизе нет lamp-release.json.");
-    const manifest = JSON.parse(await download(manifestAsset.url, token, fetchImpl, 16 * 1024, "application/vnd.github+json"));
+    const manifest = JSON.parse(await download(manifestAsset.url, token, fetchImpl, 16 * 1024));
     if (manifest.project !== "lamp_v3" || !/^[1-9][0-9]{0,8}$/.test(manifest.version ?? "")
         || !/^[a-f0-9]{64}$/.test(manifest.sha256 ?? "") || typeof manifest.image !== "string") {
         throw Error("Некорректный манифест прошивки.");

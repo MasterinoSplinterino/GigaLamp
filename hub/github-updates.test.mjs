@@ -80,7 +80,7 @@ if (process.env.LAMP_TEST_IMAGE) {
                 ],
             }));
         } else if (req.url === "/manifest") {
-            assert.equal(req.headers.accept, "application/vnd.github+json");
+            assert.equal(req.headers.accept, "application/octet-stream");
             res.end(JSON.stringify(manifest));
         } else if (req.url === "/image") {
             assert.equal(req.headers.accept, "application/octet-stream");
