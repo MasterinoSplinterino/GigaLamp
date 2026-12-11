@@ -67,7 +67,7 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .brightness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brightness h2 { margin: 0; }
 #brightness-value { color: var(--quiet); font-variant-numeric: tabular-nums; }
-#brightness { min-height: 30px; padding: 0; border: 0; background: transparent; accent-color: var(--purple); }
+#brightness { width:82px; min-height:36px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:var(--white); }
 .settings { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 11px; }
 .settings h2 { margin: 0; }
 .settings[hidden] { display: none; }
@@ -106,7 +106,7 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .fleet-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
 .fleet-head h2 { margin:0; }
 .lan-url { font-size:.8rem; color:var(--quiet); word-break:break-all; }
-.lamp-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--white); }
+.lamp-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--white); }
 .lamp-slot { min-width:28px; height:28px; border-radius:7px; background:var(--soft); color:var(--purple); font-weight:750; font-size:.82rem; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
 .lamp-meta { min-width:0; }
 .lamp-name { font-weight:650; font-size:.9rem; display:flex; align-items:center; gap:6px; }
@@ -114,10 +114,10 @@ button[aria-pressed="true"] { border-color: var(--purple); background: var(--sof
 .dot.on { background:#397755; }
 .lamp-sub { font-size:.75rem; color:var(--quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .lamp-brightness { display:flex; align-items:center; gap:6px; margin-top:5px; }
-.lamp-brightness input { width:110px; min-height:24px; accent-color:var(--purple); }
+.lamp-brightness input { width:64px; min-height:30px; padding:3px 5px; border:1px solid var(--line); border-radius:6px; background:var(--white); }
 .lamp-brightness output { min-width:34px; color:var(--quiet); font-size:.75rem; font-variant-numeric:tabular-nums; }
 .lamp-brightness button { min-height:26px; padding:2px 7px; font-size:.72rem; }
-.lamp-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+.lamp-actions { grid-column:1 / -1; display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
 .lamp-actions button { min-height:34px; padding:4px 9px; font-size:.8rem; }
 .lamp-actions button.finding { background:var(--purple); color:#fff; border-color:var(--purple); }
 button:disabled { opacity:.55; cursor:default; }
@@ -174,7 +174,7 @@ button:disabled { opacity:.55; cursor:default; }
       </div>
       <div class="brightness">
         <div class="brightness-heading"><h2>Яркость</h2><output id="brightness-value" for="brightness">25%</output></div>
-        <input id="brightness" type="range" min="1" max="255" step="1" value="64" aria-label="Яркость матрицы">
+        <input id="brightness" type="number" min="1" max="100" step="1" value="25" aria-label="Яркость матрицы в процентах">
       </div>
       <div class="settings">
         <h2>Матрица</h2>
@@ -224,6 +224,13 @@ const notice = document.querySelector("#notice");
 const effectLabel = document.querySelector("#effect");
 const brightness = document.querySelector("#brightness");
 const brightnessValue = document.querySelector("#brightness-value");
+function brightnessPercent(value) {
+  return Math.max(1, Math.min(100, Math.round(value / 255 * 100)));
+}
+function brightnessLevel(percent) {
+  const bounded = Math.max(1, Math.min(100, Number(percent) || 1));
+  return bounded === 100 ? 255 : Math.max(1, Math.round(bounded * 255 / 100));
+}
 function favorites() {
   try {
     const saved = JSON.parse(localStorage.getItem("lamp-v3.bank") || "[]");
@@ -401,8 +408,8 @@ function setState(state) {
   for (const btn of swatchButtons) btn.setAttribute("aria-pressed", btn.dataset.palette === pal ? "true" : "false");
   customWrap.dataset.active = pal.startsWith("#") ? "true" : "false";
   if (pal.startsWith("#") && document.activeElement !== customColor) customColor.value = pal;
-  if (document.activeElement !== brightness) brightness.value = state.brightness ?? 64;
-  brightnessValue.value = Math.round(brightness.value / 255 * 100) + "%";
+  if (document.activeElement !== brightness) brightness.value = brightnessPercent(state.brightness ?? 64);
+  brightnessValue.value = brightness.value + "%";
   for (const button of buttons) {
     button.setAttribute("aria-pressed", button.dataset.size ? Number(button.dataset.size) === state.matrix : button.dataset.command === state.effect);
   }
@@ -520,21 +527,21 @@ function renderFleet(state) {
     const brightnessRow = document.createElement("div");
     brightnessRow.className = "lamp-brightness";
     const lampBrightness = document.createElement("input");
-    lampBrightness.type = "range";
+    lampBrightness.type = "number";
     lampBrightness.min = "1";
-    lampBrightness.max = "255";
+    lampBrightness.max = "100";
     lampBrightness.step = "1";
-    lampBrightness.value = lamp.brightness ?? state.brightness ?? 64;
+    lampBrightness.value = brightnessPercent(lamp.brightness ?? state.brightness ?? 64);
     lampBrightness.title = "Яркость именно этой лампы";
     lampBrightness.setAttribute("aria-label", "Яркость " + lamp.name);
     const lampBrightnessValue = document.createElement("output");
     const showLampBrightness = () => {
-      lampBrightnessValue.value = Math.round(lampBrightness.value / 255 * 100) + "%";
+      lampBrightnessValue.value = lampBrightness.value + "%";
     };
     showLampBrightness();
     lampBrightness.addEventListener("input", showLampBrightness);
     lampBrightness.addEventListener("change", () => {
-      lampAction("/api/lamps/" + lamp.id, "POST", {brightness: Number(lampBrightness.value)});
+      lampAction("/api/lamps/" + lamp.id, "POST", {brightness: brightnessLevel(lampBrightness.value)});
     });
     const commonBrightness = document.createElement("button");
     commonBrightness.type = "button";
@@ -623,9 +630,9 @@ for (const preset of document.querySelectorAll("[data-timer]")) {
   });
 }
 brightness.addEventListener("input", () => {
-  brightnessValue.value = Math.round(brightness.value / 255 * 100) + "%";
+  brightnessValue.value = brightness.value + "%";
 });
-brightness.addEventListener("change", () => send("brightness " + brightness.value));
+brightness.addEventListener("change", () => send("brightness " + brightnessLevel(brightness.value)));
 document.querySelector("#timer").addEventListener("submit", (event) => {
   event.preventDefault();
   const seconds = Math.round(document.querySelector("#minutes").valueAsNumber * 60);

@@ -10,6 +10,11 @@ config LAMP_BRIGHTNESS
     range 1 255
     default 64
 
+config LAMP_MAX_BRIGHTNESS
+    int "Maximum output brightness (1–255)"
+    range 1 255
+    default 128
+
 config LAMP_WIFI_SSID
     string "Preconfigured Wi-Fi SSID (empty = USB pairing only)"
     default "Gigalamp"

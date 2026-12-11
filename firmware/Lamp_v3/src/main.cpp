@@ -32,6 +32,7 @@ constexpr int64_t kFrameIntervalUs = 1'000'000 / 30;
 constexpr uint32_t kFireSeed = 1723;
 constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
+constexpr uint8_t kBrightnessStep = 4;
 constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
@@ -41,6 +42,7 @@ constexpr char kOrientationKey[] = "orientation";
 lamp::Playback playback{{Effect::Gradient, 0}};
 MatrixSize matrixSize = MatrixSize::Side16;
 uint8_t brightness = kDefaultBrightness;
+uint8_t outputBrightness = kDefaultBrightness;
 std::atomic<uint8_t> orientation{0};
 uint32_t activeColor = lamp::kDefaultColor;
 SemaphoreHandle_t stateMutex;
@@ -384,8 +386,18 @@ uint8_t limitBrightness(uint8_t channel, uint8_t level) {
     return (channel * level + 127) / 255;
 }
 
+uint8_t nextOutputBrightness(uint8_t target) {
+    const uint8_t capped = target > CONFIG_LAMP_MAX_BRIGHTNESS ? CONFIG_LAMP_MAX_BRIGHTNESS : target;
+    if (outputBrightness < capped) outputBrightness = capped - outputBrightness > kBrightnessStep
+        ? outputBrightness + kBrightnessStep : capped;
+    else if (outputBrightness > capped) outputBrightness = outputBrightness - capped > kBrightnessStep
+        ? outputBrightness - kBrightnessStep : capped;
+    return outputBrightness;
+}
+
 void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level) {
     const auto side = lamp::sideLength(size);
+    const uint8_t cappedLevel = level > CONFIG_LAMP_MAX_BRIGHTNESS ? CONFIG_LAMP_MAX_BRIGHTNESS : level;
     const uint8_t turn = orientation.load();
     for (std::size_t y = 0; y < side; ++y) {
         for (std::size_t x = 0; x < side; ++x) {
@@ -396,8 +408,8 @@ void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize s
                 case 2: px = side - 1 - px; py = side - 1 - py; break;
                 case 3: { const auto t = px; px = py; py = side - 1 - t; break; }
             }
-            ESP_ERROR_CHECK(led_strip_set_pixel(matrix, kLayout.ledIndex(px, py, size), limitBrightness(pixel.r, level),
-                                                limitBrightness(pixel.g, level), limitBrightness(pixel.b, level)));
+            ESP_ERROR_CHECK(led_strip_set_pixel(matrix, kLayout.ledIndex(px, py, size), limitBrightness(pixel.r, cappedLevel),
+                                                limitBrightness(pixel.g, cappedLevel), limitBrightness(pixel.b, cappedLevel)));
         }
     }
     ESP_ERROR_CHECK(led_strip_refresh(matrix));
@@ -479,7 +491,7 @@ extern "C" void app_main() {
                 }
                 scene = playback.visibleScene(frameMs);
                 size = matrixSize;
-                frameBrightness = brightness;
+                frameBrightness = nextOutputBrightness(brightness);
                 if (serialFrameRequested) remainingMs = playback.remainingMs(frameMs);
             }
             if (previousSize == MatrixSize::Side16 && size == MatrixSize::Side8) {

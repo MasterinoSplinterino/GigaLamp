@@ -454,6 +454,7 @@ if (isMain) {
         repo: process.env.LAMP_GITHUB_RELEASE_REPO,
         token: process.env.GH_TOKEN,
         clients,
+        intervalMs: Number(process.env.LAMP_HUB_FIRMWARE_UPDATE_INTERVAL_MS ?? 60_000),
     });
     const selfUpdate = process.env.LAMP_HUB_SELF_UPDATE === "1" ? startSelfUpdate({
         repoDir: fileURLToPath(new URL("..", import.meta.url)),
