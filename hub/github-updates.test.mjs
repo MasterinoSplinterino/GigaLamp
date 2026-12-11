@@ -70,6 +70,7 @@ if (process.env.LAMP_TEST_IMAGE) {
     let imageRequests = 0;
     const server = createServer((req, res) => {
         if (req.url === "/repos/test/private/releases/latest") {
+            assert.equal(req.headers.accept, "application/vnd.github+json");
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({
                 tag_name: "lamp-v" + version,
@@ -79,8 +80,10 @@ if (process.env.LAMP_TEST_IMAGE) {
                 ],
             }));
         } else if (req.url === "/manifest") {
+            assert.equal(req.headers.accept, "application/vnd.github+json");
             res.end(JSON.stringify(manifest));
         } else if (req.url === "/image") {
+            assert.equal(req.headers.accept, "application/octet-stream");
             imageRequests++;
             res.end(image);
         } else {

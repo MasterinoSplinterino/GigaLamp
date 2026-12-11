@@ -8,10 +8,10 @@ const maxImage = 0x1e0000;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const releaseCache = new Map();
 
-async function download(url, token, fetchImpl, maxBytes) {
+async function download(url, token, fetchImpl, maxBytes, accept = "application/octet-stream") {
     const response = await fetchImpl(url, {
         headers: {
-            Accept: "application/octet-stream",
+            Accept: accept,
             "X-GitHub-Api-Version": "2022-11-28",
             ...(token ? { Authorization: "Bearer " + token } : {}),
         },
@@ -28,12 +28,12 @@ async function download(url, token, fetchImpl, maxBytes) {
 export async function fetchFirmwareRelease({ repo, token, baseUrl = "https://api.github.com", fetchImpl = fetch }) {
     if (!repoPattern.test(repo ?? "")) throw Error("Некорректный репозиторий релизов.");
     const root = baseUrl.replace(/\/$/, "") + "/repos/" + repo;
-    const release = JSON.parse(await download(root + "/releases/latest", token, fetchImpl, 1024 * 1024));
+    const release = JSON.parse(await download(root + "/releases/latest", token, fetchImpl, 1024 * 1024, "application/vnd.github+json"));
     const cached = releaseCache.get(root);
     if (cached?.tag === release.tag_name) return cached;
     const manifestAsset = release.assets?.find(asset => asset.name === "lamp-release.json");
     if (!manifestAsset?.url) throw Error("В последнем релизе нет lamp-release.json.");
-    const manifest = JSON.parse(await download(manifestAsset.url, token, fetchImpl, 16 * 1024));
+    const manifest = JSON.parse(await download(manifestAsset.url, token, fetchImpl, 16 * 1024, "application/vnd.github+json"));
     if (manifest.project !== "lamp_v3" || !/^[1-9][0-9]{0,8}$/.test(manifest.version ?? "")
         || !/^[a-f0-9]{64}$/.test(manifest.sha256 ?? "") || typeof manifest.image !== "string") {
         throw Error("Некорректный манифест прошивки.");
