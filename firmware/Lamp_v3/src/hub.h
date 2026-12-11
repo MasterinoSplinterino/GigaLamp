@@ -36,5 +36,6 @@ struct HubControl {
 };
 
 esp_err_t saveHubSettings(std::string_view json);
+esp_err_t joinHubFromNetwork(std::string_view json, std::string_view wifiPassword);
 esp_err_t startHubClient(HubControl& control);
 void printHubStatus();

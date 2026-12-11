@@ -218,6 +218,27 @@ bool discoverHub(char* address, size_t addressSize, uint16_t& port) {
     return ok;
 }
 
+void adoptHubToken(const cJSON* root, char* authorization, size_t authorizationSize) {
+    const char* token = jsonString(root, "hubToken");
+    if (!token || std::strlen(token) != 32 || std::strcmp(token, settings.token) == 0) return;
+    char previous[sizeof(settings.token)];
+    std::strcpy(previous, settings.token);
+    std::strcpy(settings.token, token);
+    nvs_handle_t handle;
+    auto error = nvs_open("lamp", NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_blob(handle, kConfigKey, &settings, sizeof(settings));
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (error == ESP_OK) {
+        std::snprintf(authorization, authorizationSize, "Bearer %s", settings.token);
+    } else {
+        std::strcpy(settings.token, previous);
+        ESP_LOGE(kTag, "Could not save renewed hub token (%s)", esp_err_to_name(error));
+    }
+}
+
 void runClient(void* argument) {
     auto& control = *static_cast<HubControl*>(argument);
     char url[64]{}, authorization[48], id[13];
@@ -246,6 +267,7 @@ void runClient(void* argument) {
 
     esp_http_client_set_header(client, "X-Lamp-Firmware", esp_app_get_description()->version);
     bool resolveHost = true;
+    bool renewToken = false;
     for (;;) {
         if (!connected) {
             esp_http_client_close(client);
@@ -284,15 +306,21 @@ void runClient(void* argument) {
         esp_http_client_set_header(client, "X-Lamp-Confirmed", updateBootConfirmed() ? "1" : "0");
         esp_http_client_set_header(client, "X-Lamp-Update", updateStatus());
         esp_http_client_set_header(client, "X-Lamp-Attempt", updateAttempt());
+        esp_http_client_set_header(client, "X-Lamp-Wifi-Key", renewToken ? settings.password : "");
         response.size = 0;
         const auto before = clockMs();
         const auto result = esp_http_client_perform(client);
         const auto after = clockMs();
         HubShow show{};
         auto* root = response.size < sizeof(response.data) ? cJSON_ParseWithLength(response.data, response.size) : nullptr;
-        const bool ok = connected && result == ESP_OK && esp_http_client_get_status_code(client) == 200
+        const auto statusCode = esp_http_client_get_status_code(client);
+        if (statusCode == 401) renewToken = true;
+        else if (statusCode == 200) renewToken = false;
+        const bool ok = connected && result == ESP_OK && statusCode == 200
             && root && parseShow(root, before + (after - before) / 2, show);
         if (ok) {
+            adoptHubToken(root, authorization, sizeof(authorization));
+            esp_http_client_set_header(client, "Authorization", authorization);
             control.receive(show);
             considerUpdate(cJSON_GetObjectItemCaseSensitive(root, "update"), url, authorization, id);
         }
@@ -332,6 +360,11 @@ esp_err_t saveHubSettings(std::string_view json) {
     if (error == ESP_OK) error = nvs_commit(handle);
     nvs_close(handle);
     return error;
+}
+
+esp_err_t joinHubFromNetwork(std::string_view json, std::string_view wifiPassword) {
+    if (wifiPassword != settings.password) return ESP_ERR_NOT_ALLOWED;
+    return saveHubSettings(json);
 }
 
 esp_err_t startHubClient(HubControl& control) {

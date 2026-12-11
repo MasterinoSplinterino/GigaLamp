@@ -244,6 +244,7 @@ export function createRegistry(configDir) {
 
     return {
         clients: live,
+        has: id => records.has(id),
         initialBrightness,
         initialPalette,
         saveBrightness,

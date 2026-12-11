@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import onboard
 
@@ -69,10 +69,8 @@ class OnboardingTests(unittest.TestCase):
     @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
     @patch("onboard.subprocess.run", return_value=SimpleNamespace(returncode=0))
     @patch("onboard.send_join")
-    @patch("onboard.wait_online")
-    @patch("onboard.probe_lamp", return_value=False)
-    @patch("onboard.flash_is_empty", return_value=True)
-    def test_success_requires_confirmed_online_lamp_and_complete_flash(self, empty, probe, online, join, run, lock):
+    @patch("onboard.wait_online", side_effect=[TimeoutError("Offline"), None, None])
+    def test_success_requires_confirmed_online_lamp_and_complete_flash(self, online, join, run, lock):
         prepared = self.worker.prepare()
         self.worker.onboard(self.port, prepared)
         arguments = run.call_args.args[0]
@@ -81,7 +79,10 @@ class OnboardingTests(unittest.TestCase):
         for offset in ("0x0", "0x8000", "0xd000", "0x10000"):
             self.assertIn(offset, arguments)
         join.assert_called_once_with("1cdbd4ef6d40", prepared[1])
-        online.assert_called_once_with("1cdbd4ef6d40", 8766, "2")
+        online.assert_has_calls([
+            call("1cdbd4ef6d40", 8766, "2", timeout=12, stable_for=6),
+            call("1cdbd4ef6d40", 8766, "2"),
+        ])
         self.assertEqual(json.loads((self.directory / "onboarded.json").read_text())["1cdbd4ef6d40"], prepared[3])
         self.worker.onboard(self.port, prepared)
         self.assertEqual(run.call_count, 1, "A configured board must not be reflashed after service restart")
@@ -90,9 +91,7 @@ class OnboardingTests(unittest.TestCase):
     @patch("onboard.subprocess.run", return_value=SimpleNamespace(returncode=0))
     @patch("onboard.send_join")
     @patch("onboard.wait_online", side_effect=TimeoutError("Wi-Fi unavailable"))
-    @patch("onboard.probe_lamp", return_value=False)
-    @patch("onboard.flash_is_empty", return_value=True)
-    def test_no_success_record_when_wifi_confirmation_fails(self, empty, probe, online, join, run, lock):
+    def test_no_success_record_when_wifi_confirmation_fails(self, online, join, run, lock):
         with self.assertRaises(TimeoutError):
             self.worker.onboard(self.port, self.worker.prepare())
         self.assertFalse((self.directory / "onboarded.json").exists())
@@ -100,73 +99,15 @@ class OnboardingTests(unittest.TestCase):
     @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
     @patch("onboard.subprocess.run")
     @patch("onboard.send_join")
-    @patch("onboard.probe_lamp", return_value=False)
-    @patch("onboard.flash_is_empty", return_value=False)
-    def test_other_firmware_is_preserved(self, empty, probe, join, run, lock):
-        self.worker.onboard(self.port, self.worker.prepare())
-        run.assert_not_called()
-        join.assert_not_called()
-        self.assertEqual(json.loads((self.directory / "onboarding-status.json").read_text())["stage"], "skipped")
-        self.assertFalse((self.directory / "onboarded.json").exists())
-
-    @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
-    @patch("onboard.subprocess.run")
-    @patch("onboard.send_join")
     @patch("onboard.wait_online")
-    @patch("onboard.probe_lamp", return_value=True)
-    @patch("onboard.flash_is_empty")
-    def test_existing_lamp_gets_wifi_without_firmware_update(self, empty, probe, online, join, run, lock):
+    def test_latest_lamp_gets_wifi_without_firmware_update(self, online, join, run, lock):
         self.worker.onboard(self.port, self.worker.prepare())
-        empty.assert_not_called()
         run.assert_not_called()
         join.assert_called_once()
-        online.assert_called_once_with("1cdbd4ef6d40", 8766, None)
-
-    @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
-    @patch("onboard.subprocess.run")
-    @patch("onboard.probe_lamp", return_value=False)
-    @patch("onboard.flash_is_empty", side_effect=RuntimeError("Read failed"))
-    def test_unreadable_flash_is_never_treated_as_empty(self, empty, probe, run, lock):
-        with self.assertRaisesRegex(RuntimeError, "Read failed"):
-            self.worker.onboard(self.port, self.worker.prepare())
-        run.assert_not_called()
-
-    def test_empty_check_compares_entire_flash_with_erased_image(self):
-        def verify(arguments, **kwargs):
-            if "verify_flash" in arguments:
-                self.assertEqual(arguments[-2], "0")
-                self.assertEqual(Path(arguments[-1]).read_bytes(), b"\xff" * onboard.FLASH_SIZE)
-                self.assertIn("--diff", arguments)
-            else:
-                self.assertEqual(arguments[-1], "chip_id")
-            self.assertNotIn("write_flash", arguments)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        with patch("onboard.subprocess.run", side_effect=verify):
-            self.assertTrue(onboard.flash_is_empty(self.port.device))
-
-        def nonempty(arguments, **kwargs):
-            return SimpleNamespace(returncode=2, stdout="-- verify FAILED (digest mismatch)", stderr="") \
-                if "verify_flash" in arguments else SimpleNamespace(returncode=0)
-
-        with patch("onboard.subprocess.run", side_effect=nonempty):
-            self.assertFalse(onboard.flash_is_empty(self.port.device))
-
-    def test_failed_or_timed_out_verification_never_allows_writing_and_resets_board(self):
-        def failed_verify(arguments, **kwargs):
-            return SimpleNamespace(returncode=2, stdout="USB error", stderr="") \
-                if "verify_flash" in arguments else SimpleNamespace(returncode=0)
-
-        with patch("onboard.subprocess.run", side_effect=failed_verify):
-            with self.assertRaisesRegex(RuntimeError, "Cannot verify empty flash"):
-                onboard.flash_is_empty(self.port.device)
-        with patch("onboard.subprocess.run", side_effect=[onboard.subprocess.TimeoutExpired('verify_flash', 45),
-                                                         SimpleNamespace(returncode=0)]) as run:
-            with self.assertRaisesRegex(RuntimeError, "Cannot verify empty flash"):
-                onboard.flash_is_empty(self.port.device)
-            self.assertEqual(run.call_args.args[0][-1], "chip_id")
-            for call in run.call_args_list:
-                self.assertNotIn("write_flash", call.args[0])
+        self.assertEqual(online.call_args_list, [
+            call("1cdbd4ef6d40", 8766, "2", timeout=12, stable_for=6),
+            call("1cdbd4ef6d40", 8766, "2"),
+        ])
 
     def test_new_credentials_change_the_onboarding_fingerprint(self):
         before = self.worker.prepare()[3]

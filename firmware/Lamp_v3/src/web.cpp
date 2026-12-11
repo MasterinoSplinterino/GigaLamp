@@ -1,10 +1,13 @@
 #include "web.h"
 
+#include "hub.h"
+
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
 
 #include "bootloader_random.h"
+#include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
@@ -12,6 +15,8 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 
 extern const char panel_html_start[] asm("_binary_panel_html_start");
@@ -52,10 +57,14 @@ esp_err_t sendStatus(httpd_req_t* request) {
     auto state = static_cast<WebControl*>(request->user_ctx)->status();
     char palette[16]{};
     lamp::formatColor(state.color, palette);
-    char json[160];
+    uint8_t mac[6];
+    ESP_RETURN_ON_ERROR(esp_read_mac(mac, ESP_MAC_WIFI_STA), kTag, "read MAC");
+    char json[320];
     std::snprintf(json, sizeof(json),
-                  "{\"effect\":\"%s\",\"matrix\":%u,\"remainingMs\":%" PRIu32 ",\"brightness\":%u,\"palette\":\"%s\"}",
-                  effectName(state.effect), lamp::sideLength(state.matrixSize), state.remainingMs,
+                  "{\"lamp\":true,\"id\":\"%02x%02x%02x%02x%02x%02x\",\"firmware\":\"%s\","
+                  "\"effect\":\"%s\",\"matrix\":%u,\"remainingMs\":%" PRIu32 ",\"brightness\":%u,\"palette\":\"%s\"}",
+                  unsigned(mac[0]), unsigned(mac[1]), unsigned(mac[2]), unsigned(mac[3]), unsigned(mac[4]), unsigned(mac[5]),
+                  esp_app_get_description()->version, effectName(state.effect), lamp::sideLength(state.matrixSize), state.remainingMs,
                   unsigned(state.brightness), palette);
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
@@ -83,6 +92,33 @@ esp_err_t receiveCommand(httpd_req_t* request) {
     auto error = static_cast<WebControl*>(request->user_ctx)->command({command, length});
     if (error) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, error);
     return sendStatus(request);
+}
+
+esp_err_t receiveJoin(httpd_req_t* request) {
+    char password[65];
+    if (httpd_req_get_hdr_value_str(request, "X-Lamp-Wifi-Key", password, sizeof(password)) != ESP_OK
+        || !password[0]) {
+        httpd_resp_set_status(request, "403 Forbidden");
+        return httpd_resp_sendstr(request, "Wi-Fi key required");
+    }
+    char json[512];
+    const size_t length = request->content_len;
+    if (length == 0 || length > sizeof(json)) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid settings length");
+    for (size_t read = 0; read < length;) {
+        int bytes = httpd_req_recv(request, json + read, length - read);
+        if (bytes <= 0) return ESP_FAIL;
+        read += bytes;
+    }
+    const auto error = joinHubFromNetwork({json, length}, password);
+    if (error == ESP_ERR_NOT_ALLOWED) {
+        httpd_resp_set_status(request, "403 Forbidden");
+        return httpd_resp_sendstr(request, "Wrong Wi-Fi key");
+    }
+    if (error != ESP_OK) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid hub settings");
+    const auto response = httpd_resp_sendstr(request, "Joined");
+    vTaskDelay(pdMS_TO_TICKS(250));
+    esp_restart();
+    return response;
 }
 
 }  // namespace
@@ -121,6 +157,7 @@ esp_err_t startWebPanel(WebControl& control) {
         {.uri = "/", .method = HTTP_GET, .handler = sendPanel, .user_ctx = &control},
         {.uri = "/api/status", .method = HTTP_GET, .handler = sendStatus, .user_ctx = &control},
         {.uri = "/api/command", .method = HTTP_POST, .handler = receiveCommand, .user_ctx = &control},
+        {.uri = "/api/join", .method = HTTP_POST, .handler = receiveJoin, .user_ctx = &control},
     };
     for (const auto& route : routes) {
         auto error = httpd_register_uri_handler(server, &route);

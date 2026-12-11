@@ -1,4 +1,4 @@
-"""Flash empty native USB ESP32-C3 lamps and provision Lamp v3 over USB."""
+"""Flash outdated native USB ESP32-C3 boards and provision Lamp v3 over USB."""
 import hashlib
 import ipaddress
 import json
@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -16,8 +15,6 @@ import serial
 from serial.tools import list_ports
 
 from usb_lock import port_lock
-
-FLASH_SIZE = 4 * 1024 * 1024
 
 
 def atomic_json(path, value):
@@ -87,50 +84,6 @@ def wait_port(identity, timeout=10):
     raise TimeoutError("ESP USB port did not return after flash inspection")
 
 
-def probe_lamp(port):
-    """Recognize Lamp v3; silence is not evidence that flash is empty."""
-    try:
-        with serial.Serial(port, 115200, timeout=0.2, write_timeout=1, exclusive=True) as lamp:
-            lamp.reset_input_buffer()
-            # Repeated read-only commands also flush replies from older firmware.
-            lamp.write(b"status\n" * 12)
-            until = time.monotonic() + 3
-            while time.monotonic() < until:
-                if lamp.readline().startswith(b"Hub configured="):
-                    return True
-    except serial.SerialException:
-        pass
-    return False
-
-
-def flash_is_empty(port):
-    """Compare the entire flash to an erased image, without transferring its contents."""
-    with tempfile.TemporaryDirectory(prefix="lamp-flash-check-") as temporary:
-        image = Path(temporary) / "erased.bin"
-        image.write_bytes(b"\xff" * FLASH_SIZE)
-        base = [
-            sys.executable, "-m", "esptool", "--chip", "esp32c3", "--port", port,
-            "--baud", "460800", "--before", "default_reset", "--after", "hard_reset",
-        ]
-        try:
-            result = subprocess.run(base + ["verify_flash", "--diff", "no", "0", str(image)],
-                                    capture_output=True, text=True, timeout=45)
-        except subprocess.TimeoutExpired as error:
-            raise RuntimeError("Cannot verify empty flash; existing firmware was not overwritten") from error
-        finally:
-            # A failed verify exits esptool before its normal post-operation reset.
-            # Reading the chip ID with a hard reset returns existing firmware to service.
-            reset = subprocess.run(base + ["chip_id"], capture_output=True, text=True, timeout=25)
-            if reset.returncode:
-                raise RuntimeError("ESP did not restart after read-only flash verification; no firmware was written")
-        if result.returncode == 0:
-            return True
-        if "verify FAILED (digest mismatch)" in result.stdout:
-            return False
-        print((result.stdout + result.stderr)[-3000:], flush=True)
-        raise RuntimeError("Cannot verify empty flash; existing firmware was not overwritten")
-
-
 def send_join(identity, command):
     until = time.monotonic() + 30
     while time.monotonic() < until:
@@ -198,45 +151,41 @@ class Worker:
         history = json.loads(history_file.read_text()) if history_file.exists() else {}
         fields = {"device": identity}
         with port_lock(port.device):
-            if history.get(identity) == fingerprint:
-                try:
-                    # Longer than the hub's 5-second online expiry: a stale entry
-                    # must not hide a board that was erased or reprogrammed elsewhere.
-                    wait_online(identity, settings["port"], None, timeout=12, stable_for=6)
-                except TimeoutError:
-                    pass
-                else:
+            self.status("checking", "Проверяю версию прошивки ESP32-C3…", **fields)
+            try:
+                # Longer than the hub's 5-second online expiry: a stale entry
+                # must not hide a board that was erased or reprogrammed elsewhere.
+                wait_online(identity, settings["port"], manifest["version"], timeout=12, stable_for=6)
+            except TimeoutError:
+                current = False
+            else:
+                current = True
+                if history.get(identity) == fingerprint:
                     self.status("ready", "Лампа уже настроена. Ожидаю следующую ESP32-C3 по USB.", **fields)
                     return
-            self.status("checking", "Проверяю ESP32-C3: прошивка записывается только на пустую плату…", **fields)
-            flashed = False
-            if not probe_lamp(port.device):
-                if flash_is_empty(port.device):
-                    flash_port = wait_port(identity)
-                    fields["version"] = manifest["version"]
-                    self.status("flashing", "Память пустая. Записываю прошивку на ESP32-C3…", **fields)
-                    arguments = [sys.executable, "-m", "esptool", "--chip", "esp32c3", "--port", flash_port,
-                                 "--baud", "460800", "--before", "default_reset", "--after", "hard_reset", "write_flash",
-                                 "--flash_size", "4MB"]
-                    for image in sorted(manifest["images"], key=lambda image: image["offset"]):
-                        arguments += [hex(image["offset"]), str(self.release_dir / image["file"])]
-                    result = subprocess.run(arguments, capture_output=True, text=True, timeout=180)
-                    if result.returncode:
-                        print((result.stdout + result.stderr)[-3000:], flush=True)
-                        raise RuntimeError("USB flashing failed; check the cable and ESP32-C3 boot mode")
-                    flashed = True
-                elif not probe_lamp(wait_port(identity)):
-                    self.status("skipped", "На ESP уже есть другая прошивка. Автопрошивка пропущена.", **fields)
-                    return
+            flashed = not current
+            if flashed:
+                flash_port = wait_port(identity)
+                fields["version"] = manifest["version"]
+                self.status("flashing", f"Записываю Lamp v3 версии {manifest['version']} поверх существующей прошивки…", **fields)
+                arguments = [sys.executable, "-m", "esptool", "--chip", "esp32c3", "--port", flash_port,
+                             "--baud", "460800", "--before", "default_reset", "--after", "hard_reset", "write_flash",
+                             "--flash_size", "4MB"]
+                for image in sorted(manifest["images"], key=lambda image: image["offset"]):
+                    arguments += [hex(image["offset"]), str(self.release_dir / image["file"])]
+                result = subprocess.run(arguments, capture_output=True, text=True, timeout=180)
+                if result.returncode:
+                    print((result.stdout + result.stderr)[-3000:], flush=True)
+                    raise RuntimeError("USB flashing failed; check the cable and ESP32-C3 boot mode")
             self.status("wifi", "Передаю настройки Wi-Fi без перезаписи существующей прошивки…" if not flashed
                         else "Прошивка записана. Передаю настройки Wi-Fi…", **fields)
             send_join(identity, command)
             self.status("connecting", "Настройки сохранены. Жду подключения лампы к хабу…", **fields)
-            wait_online(identity, settings["port"], manifest["version"] if flashed else None)
+            wait_online(identity, settings["port"], manifest["version"])
             history[identity] = fingerprint
             atomic_json(history_file, history)
             self.status("ready", "Лампа прошита и подключена к хабу. Можно подключать следующую." if flashed
-                        else "Лампа подключена к хабу. Существующая прошивка сохранена.", **fields)
+                        else "Лампа подключена к хабу. Последняя прошивка уже установлена.", **fields)
 
     def run(self):
         attempted = {}

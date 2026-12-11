@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { previewFrames } from "./preview.mjs";
 import { startBleBridge } from "./ble.mjs";
 import { startHubAdvertisement } from "./discovery.mjs";
+import { startLanDiscovery } from "./lan-discovery.mjs";
 import { startFirmwareUpdates, startSelfUpdate } from "./github-updates.mjs";
 import { createRegistry } from "./registry.mjs";
 import { downloadImage, offerUpdate, onLampSync, updateList } from "./updates.mjs";
@@ -114,6 +115,11 @@ export function createHub(options = {}) {
     }
     const token = readFileSync(tokenFile, "utf8").trim();
     if (!/^[a-f0-9]{32}$/.test(token)) throw new Error("Invalid hub token file");
+    let wifiPassword;
+    try {
+        wifiPassword = JSON.parse(readFileSync(join(configDir, "onboarding.json"), "utf8")).password;
+    } catch {}
+    if (typeof wifiPassword !== "string" || !wifiPassword) wifiPassword = undefined;
 
     const registry = createRegistry(configDir);
     let currentPalette = registry.initialPalette;
@@ -309,7 +315,10 @@ export function createHub(options = {}) {
         }
 
         if (pathname === "/api/lamp/sync" && req.method === "GET") {
-            if (!matches(req.headers.authorization, "Bearer " + token)) return reply(res, 401, "Pairing required");
+            const authorized = matches(req.headers.authorization, "Bearer " + token);
+            const renewing = !authorized && wifiPassword && matches(req.headers["x-lamp-wifi-key"], wifiPassword)
+                && Number(req.headers["x-lamp-firmware"]) >= 6;
+            if (!authorized && !renewing) return reply(res, 401, "Pairing required");
             const id = req.headers["x-lamp-id"];
             if (typeof id !== "string" || !/^[a-f0-9]{12}$/.test(id)) return reply(res, 400, "Invalid lamp ID");
             const now = clock();
@@ -322,7 +331,9 @@ export function createHub(options = {}) {
                 confirmed,
             }, now);
             const update = onLampSync(id, firmware, confirmed, req.headers["x-lamp-attempt"], req.headers["x-lamp-update"]);
-            return json(res, registry.payloadForLamp(id, desired, epoch, now, update));
+            const payload = registry.payloadForLamp(id, desired, epoch, now, update);
+            if (renewing) payload.hubToken = token;
+            return json(res, payload);
         }
 
         if (pathname === "/setup") {
@@ -413,14 +424,17 @@ export function createHub(options = {}) {
         else res.destroy();
     }));
 
-    return { server, token, port, configDir, clients: registry.clients };
+    return { server, token, port, configDir, clients: registry.clients, isLampKnown: registry.has };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-    const { server, port, configDir, clients } = createHub();
+    const { server, port, configDir, clients, token, isLampKnown } = createHub();
     const advertisement = startHubAdvertisement(port);
     const ble = startBleBridge(port, configDir);
+    const lanDiscovery = startLanDiscovery({
+        port, token, configDir, clients, isLampKnown, address: detectLanAddress(process.env.LAMP_HUB_INTERFACE, process.env.LAMP_HUB_ADDRESS),
+    });
     server.listen(port, "0.0.0.0", () => console.log("Lamp hub at http://127.0.0.1:" + port + "/"));
 
     let redirectServer;
@@ -446,6 +460,7 @@ if (isMain) {
         firmwareUpdates.stop();
         selfUpdate.stop();
         advertisement.stop();
+        lanDiscovery.stop();
         ble.stop();
         redirectServer?.close();
         server.close(() => process.exit(0));
