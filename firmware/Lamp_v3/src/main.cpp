@@ -11,6 +11,7 @@
 
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -33,7 +34,7 @@ constexpr uint32_t kFireSeed = 1723;
 constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
 constexpr uint8_t kBrightnessStep = 4;
-constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, wifi, join <JSON>, help";
+constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, version, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
 constexpr char kBrightnessKey[] = "brightness";
@@ -319,6 +320,9 @@ void handleSerial(std::string_view command) {
         char formatted[16]{};
         lamp::formatColor(activeColor, formatted);
         std::printf("Palette %s\n", formatted);
+    } else if (command == "version") {
+        std::printf("Lamp v3 firmware=%s\n", esp_app_get_description()->version);
+        std::fflush(stdout);
     } else if (command == "status") {
         printHubStatus();
     } else if (command == "frame") {

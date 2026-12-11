@@ -10,7 +10,7 @@ import { previewFrames } from "./preview.mjs";
 import { startBleBridge } from "./ble.mjs";
 import { startHubAdvertisement } from "./discovery.mjs";
 import { startLanDiscovery } from "./lan-discovery.mjs";
-import { startFirmwareUpdates, startSelfUpdate } from "./github-updates.mjs";
+import { startFirmwareUpdates, startSelfUpdate, usbFirmwareStatus } from "./github-updates.mjs";
 import { createRegistry } from "./registry.mjs";
 import { downloadImage, offerUpdate, onLampSync, updateList } from "./updates.mjs";
 
@@ -202,6 +202,7 @@ export function createHub(options = {}) {
             palette: currentPalette,
             lamps,
             onboarding: onboardingStatus(configDir),
+            usbFirmware: usbFirmwareStatus(configDir),
         };
         if (includeLocalMeta) {
             const addr = pairingAddress();
@@ -453,8 +454,9 @@ if (isMain) {
     const firmwareUpdates = startFirmwareUpdates({
         repo: process.env.LAMP_GITHUB_RELEASE_REPO,
         token: process.env.GH_TOKEN,
+        configDir,
         clients,
-        intervalMs: Number(process.env.LAMP_HUB_FIRMWARE_UPDATE_INTERVAL_MS ?? 60_000),
+        intervalMs: Number(process.env.LAMP_HUB_FIRMWARE_UPDATE_INTERVAL_MS ?? 300_000),
     });
     const selfUpdate = process.env.LAMP_HUB_SELF_UPDATE === "1" ? startSelfUpdate({
         repoDir: fileURLToPath(new URL("..", import.meta.url)),

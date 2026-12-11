@@ -115,6 +115,53 @@ class OnboardingTests(unittest.TestCase):
         (self.directory / "onboarding.json").write_text(json.dumps(self.config))
         self.assertNotEqual(before, self.worker.prepare()[3])
 
+    def select_github_release(self):
+        state = self.directory / "usb-firmware-release.json"
+        state.write_text(json.dumps({"version": "2", "directory": None}))
+        with self.assertRaises(onboard.ReleasePending):
+            self.worker.prepare()
+        package = self.directory / "usb-releases" / "2-abcdef"
+        package.parent.mkdir()
+        self.release.rename(package)
+        state.write_text(json.dumps({"version": "2", "directory": package.name}))
+        return package
+
+    @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
+    @patch("onboard.read_usb_version", side_effect=["1", "2"])
+    @patch("onboard.ota_in_progress", return_value=False)
+    @patch("onboard.subprocess.run", return_value=SimpleNamespace(returncode=0))
+    @patch("onboard.send_join")
+    @patch("onboard.wait_online", side_effect=TimeoutError("Wi-Fi unavailable"))
+    def test_managed_release_flashes_and_confirms_over_usb_without_wifi(self, online, join, run, ota, usb, lock):
+        package = self.select_github_release()
+        self.worker.onboard(self.port, self.worker.prepare())
+        self.assertIn(str(package / "firmware.bin"), run.call_args.args[0])
+        self.assertEqual(usb.call_count, 2)
+        status = json.loads((self.directory / "onboarding-status.json").read_text())
+        self.assertEqual((status["stage"], status["version"]), ("flashed", "2"))
+
+    @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
+    @patch("onboard.read_usb_version", return_value="3")
+    @patch("onboard.ota_in_progress", return_value=False)
+    @patch("onboard.subprocess.run")
+    @patch("onboard.send_join")
+    @patch("onboard.wait_online", side_effect=TimeoutError("Wi-Fi unavailable"))
+    def test_managed_release_does_not_downgrade_newer_offline_board(self, online, join, run, ota, usb, lock):
+        self.select_github_release()
+        self.worker.onboard(self.port, self.worker.prepare())
+        run.assert_not_called()
+        status = json.loads((self.directory / "onboarding-status.json").read_text())
+        self.assertEqual(status["version"], "3")
+
+    @patch("onboard.port_lock", side_effect=lambda _: nullcontext())
+    @patch("onboard.ota_in_progress", return_value=True)
+    @patch("onboard.read_usb_version")
+    def test_managed_release_waits_for_an_active_ota(self, usb, ota, lock):
+        self.select_github_release()
+        with self.assertRaises(onboard.ReleasePending):
+            self.worker.onboard(self.port, self.worker.prepare())
+        usb.assert_not_called()
+
     def test_stale_online_entry_is_not_accepted_as_a_working_lamp(self):
         elapsed = 0
 

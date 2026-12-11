@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { checkFirmwareRelease, checkHubUpdate, fetchFirmwareRelease } from "./github-updates.mjs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkFirmwareRelease, checkHubUpdate, fetchFirmwareRelease, syncFirmwareUpdates } from "./github-updates.mjs";
 import { downloadImage, imageVersion, onLampSync, updateList } from "./updates.mjs";
 
 const clients = new Map([
@@ -111,6 +113,58 @@ if (process.env.LAMP_TEST_IMAGE) {
         assert.equal(updateList(online)[0].state, "installed");
     } finally {
         await new Promise(resolve => server.close(resolve));
+    }
+}
+
+if (process.env.LAMP_TEST_RELEASE_DIR) {
+    const configDir = mkdtempSync(join(tmpdir(), "lamp-usb-test-"));
+    const releaseDir = process.env.LAMP_TEST_RELEASE_DIR;
+    const files = ["lamp-release.json", "firmware.bin"];
+    const manifest = JSON.parse(readFileSync(join(releaseDir, "lamp-release.json"), "utf8"));
+    const tag = "lamp-v" + manifest.version;
+    const usbFiles = ["lamp-usb.json", "lamp-usb.json.sig", "bootloader.bin", "partitions.bin", "ota_data_initial.bin"];
+    const id = "aabbcc0000ab";
+    const older = String(Number(manifest.version) - 1);
+    const options = {
+        repo: "test/usb",
+        baseUrl: "https://local.invalid",
+        configDir,
+        clients: new Map([[id, { firmware: older, confirmed: true }]]),
+        async fetchImpl(url) {
+            const name = url.split("/").at(-1);
+            if (name === "latest") {
+                return Response.json({ tag_name: tag, assets: files.map(file => ({
+                    name: file, url: "https://local.invalid/" + file,
+                })) });
+            }
+            assert.ok(files.includes(name));
+            const bytes = readFileSync(join(releaseDir, name));
+            if (name === "lamp-usb.json.sig" && badSignature) return new Response("deadbeef");
+            return new Response(bytes);
+        },
+    };
+    const state = () => JSON.parse(readFileSync(join(configDir, "usb-firmware-release.json"), "utf8"));
+    let badSignature = true;
+    try {
+        await syncFirmwareUpdates(options);
+        assert.deepEqual(state(), { version: manifest.version, directory: null });
+        assert.equal(onLampSync(id, older, true).version, manifest.version, "Missing USB assets must not block OTA");
+        options.clients.clear();
+        files.push(...usbFiles);
+        await syncFirmwareUpdates(options);
+        assert.equal(state().directory, null, "Reject USB package with an invalid signature");
+        badSignature = false;
+        await syncFirmwareUpdates(options);
+        const ready = state();
+        assert.ok(ready.directory, "Accept USB assets added to the same tag with zero lamps online");
+        const directory = join(configDir, "usb-releases", ready.directory);
+        for (const name of ["firmware.bin", ...usbFiles.slice(2)]) {
+            assert.deepEqual(readFileSync(join(directory, name)), readFileSync(join(releaseDir, name)));
+        }
+        await syncFirmwareUpdates(options);
+        assert.deepEqual(state(), ready, "Keep the existing package if files are intact");
+    } finally {
+        rmSync(configDir, { recursive: true, force: true });
     }
 }
 

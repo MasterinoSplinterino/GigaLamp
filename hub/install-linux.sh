@@ -88,6 +88,7 @@ ExecStart=/usr/bin/python3 ${REPO_DIR}/hub/onboard.py
 Restart=on-failure
 RestartSec=5
 Environment=LAMP_HUB_CONFIG=${CONFIG_DIR}
+Environment=LAMP_HUB_MANAGED_USB=$([[ -n "${LAMP_GITHUB_RELEASE_REPO:-}" ]] && echo 1 || echo 0)
 NoNewPrivileges=true
 UMask=0077
 

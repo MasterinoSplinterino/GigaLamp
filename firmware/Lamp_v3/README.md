@@ -191,7 +191,7 @@ export LAMP_GITHUB_RELEASE_REPO=MasterinoSplinterino/GigaLamp
 node hub/release.mjs publish firmware/Lamp_v3/.pio/build/seeed_xiao_esp32c3/firmware.bin
 ```
 
-Команда использует существующую подпись или создаёт её, прикладывает `firmware.bin`, `firmware.bin.sig` и `lamp-release.json` к тегу `lamp-vN`. Закрытый ключ подписи остаётся только на Mac. Для публикации используется авторизация GitHub CLI (`gh auth login`).
+Команда публикует один комплект из одной сборки под тегом `lamp-vN`. В нём есть общий `firmware.bin`, OTA-манифест, загрузчик, таблица разделов, начальные данные OTA и подписанный USB-манифест `lamp-usb.json`. Для проверки пакета перед загрузкой на GitHub используйте `node hub/release.mjs package <firmware.bin> <каталог>`. Закрытый ключ подписи остаётся на Mac. Для публикации используется авторизация GitHub CLI (`gh auth login`).
 
 На Orange Pi репозиторий релизов задаётся через `/etc/systemd/system/lamp-v3-hub.service.d/github-release.conf`:
 
@@ -200,7 +200,11 @@ node hub/release.mjs publish firmware/Lamp_v3/.pio/build/seeed_xiao_esp32c3/firm
 Environment=LAMP_GITHUB_RELEASE_REPO=MasterinoSplinterino/GigaLamp
 ```
 
-Для публичных релизов GitHub token не нужен. Для приватного репозитория сохраните токен с правом **Contents: Read-only** через `LAMP_GITHUB_TOKEN` и `hub/install-linux.sh`. Хаб проверяет новые прошивки каждую минуту, проверяет SHA-256 и ECDSA-подпись и предлагает релиз всем подключённым лампам с более старой подтверждённой версией. При ограничениях публичного API задайте `LAMP_HUB_FIRMWARE_UPDATE_INTERVAL_MS=300000` (проверка каждые пять минут). Состояние установки показывает `node hub/release.mjs list`.
+Для публичных релизов GitHub token не нужен. Для приватного репозитория сохраните токен с правом **Contents: Read-only** через `LAMP_GITHUB_TOKEN` и `hub/install-linux.sh`. Хаб проверяет релиз при запуске и затем раз в пять минут. Подключённые лампы с более старой подтверждённой версией получают обновление по Wi-Fi. Состояние OTA показывает `node hub/release.mjs list`.
+
+Для USB хаб независимо проверяет подпись и хеши полного комплекта. Пакет сохраняется на Orange Pi даже при выключенных лампах. Если обнаружен новый релиз, USB-служба ждёт его полный пакет. Подключённая по USB плата обрабатывается автоматически, когда пакет готов. Начиная с v11 плата сообщает фактическую версию по USB, даже без Wi-Fi. При совпадении с пакетом и на более новой версии действует пропуск записи. Для старых версий без команды `version` переход на v11 и выше выполняется при первом подключении по USB.
+
+На ранее настроенном Orange Pi проверьте `systemctl show lamp-v3-onboard.service -p ExecStart -p DropInPaths`. Если локальный override запускает копию из `/var/lib/lamp-v3/onboarding`, укажите в нём рабочий каталог и `hub/onboard.py` из Git-клона, выполните `systemctl daemon-reload` и перезапустите USB-службу. Пакет v6 из старой установки больше не используется, когда хаб включил загрузку USB-прошивок из GitHub.
 
 Код хаба обновляется из `origin/main` каждые пять минут. Обновление выполняется только через `git merge --ff-only` в чистом рабочем дереве; локальные изменения блокируют его. После обновления служба автоматически перезапускается. Чтобы отключить самообновление, перед запуском установщика задайте `LAMP_HUB_SELF_UPDATE=0`. Ручное управление по USB и локальная команда `release.mjs install` остаются доступными.
 
