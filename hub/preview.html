@@ -22,7 +22,7 @@ button{cursor:pointer;background:#502681;color:white}input{accent-color:#502681;
 <a href="/">К пульту</a><h1>Просмотр анимаций</h1>
 <div class="stage"><canvas width="256" height="256" aria-label="Анимация матрицы"></canvas></div>
 <div class="controls"><label>Анимация<select id="scene">
-<option value="timer">Огонь · 50 секунд</option><option value="countdown">Таймер · 20 секунд</option><option value="siren">Красно-синяя сирена</option><option value="interlude">Перебивка</option>
+<option value="timer">Огонь · 50 секунд</option><option value="countdown">Бенгальский огонь · 20 секунд</option><option value="siren">Красно-синяя сирена</option><option value="interlude">Перебивка</option>
 <option value="pulse">Пульсация (1 цвет · 3 с)</option><option value="gradient">Градиент</option><option value="color">Смена цвета</option><option value="perlin">Шум Перлина</option>
 <optgroup label="Банк анимаций"><option value="sparkler">Бенгальский огонь</option><option value="comets">Кометы</option><option value="rain">Световой дождь</option><option value="helix">Двойная спираль</option><option value="confetti">Конфетти</option><option value="particles">Частицы</option><option value="vortex">Смерч</option><option value="lava">Лава</option></optgroup>
 </select></label><label>Матрица<select id="side"><option value="16">16×16</option><option value="8">8×8</option></select></label>
@@ -94,7 +94,7 @@ function paint(){
     ctx.fillRect((i%n)*unit,(n-1-Math.floor(i/n))*unit,unit-1,unit-1);
   }
   const elapsed=index*.05;
-  byId("time").textContent=scene.value==="timer"?(elapsed<50?"До сирены "+Math.ceil(50-elapsed)+" с":"Сирена"):(scene.value==="countdown"?(elapsed<20?"До сирены "+Math.ceil(20-elapsed)+" с":"Сирена"):(elapsed.toFixed(1)+" с"));
+  byId("time").textContent=scene.value==="timer"?(elapsed<50?"До сирены "+Math.ceil(50-elapsed)+" с":"Сирена"):(scene.value==="countdown"?(elapsed<20?"До перебивки "+Math.ceil(20-elapsed)+" с":"Перебивка"):(elapsed.toFixed(1)+" с"));
 }
 async function load(){
   syncPin();

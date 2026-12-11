@@ -99,7 +99,7 @@ function visibleSceneFor(lamp, localNow) {
     if (!show) return { effect: "gradient", elapsedMs: localNow, durationMs: 300000, seed: 1723, color: "blue", brightness: 64 };
     const { base, interlude, brightness } = show;
     const baseElapsed = Math.max(0, localNow - base.startLocal);
-    const alarm = base.effect === "timer" && baseElapsed >= base.durationMs;
+    const alarm = (base.effect === "timer" || base.effect === "countdown") && baseElapsed >= base.durationMs;
     const deadline = base.startLocal + base.durationMs;
     if (interlude && localNow >= interlude.startLocal && localNow - interlude.startLocal < INTERLUDE_MS
         && (!alarm || interlude.startLocal >= deadline)) {
@@ -114,11 +114,11 @@ function visibleSceneFor(lamp, localNow) {
     }
     if (alarm) {
         return {
-            effect: "siren",
+            effect: base.effect === "countdown" ? "interlude" : "siren",
             elapsedMs: localNow - deadline,
             durationMs: 300000,
-            seed: 1723,
-            color: base.color || "blue",
+            seed: 0,
+            color: "blue",
             brightness,
         };
     }

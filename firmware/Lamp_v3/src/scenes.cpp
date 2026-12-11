@@ -485,15 +485,90 @@ void renderSparkler(uint64_t elapsedMs, uint32_t seed, unsigned side, Frame& fra
     }
 }
 
-void renderCountdown(const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Frame& frame) {
-    const uint32_t elapsed = static_cast<uint32_t>(std::min<uint64_t>(elapsedMs, kCountdownMs));
-    const uint8_t pulse = 80 + wave((elapsed % 1'000) * 256 / 1'000) * 175 / 255;
-    const uint32_t fill = elapsed * side * 255 / kCountdownMs;
-    for (unsigned y = 0; y < side; ++y) {
-        const int coverage = std::clamp(static_cast<int>(fill) - static_cast<int>(y * 255), 0, 255);
-        const Rgb color = theme.rainbow ? spectrum(static_cast<uint8_t>(y * 256 / side)) : theme.mid;
-        const uint8_t level = coverage * pulse / 255;
-        for (unsigned x = 0; x < side; ++x) frame[y * side + x] = mix({}, color, level);
+// Positions are in 1/256 of a pixel. Blend across adjacent LEDs and wrap around the cylinder.
+void plotSpark(int x, int y, Rgb color, unsigned side, Frame& frame) {
+    const int width = static_cast<int>(side) * 256;
+    x = (x % width + width) % width;
+    if (y <= -256 || y >= width) return;
+    const int row = (y + 256) / 256 - 1;
+    const int column = x / 256;
+    const int fractionY = y - row * 256;
+    const int fractionX = x % 256;
+    const int weightsX[]{256 - fractionX, fractionX};
+    const int weightsY[]{256 - fractionY, fractionY};
+    for (int dy = 0; dy < 2; ++dy) {
+        const int iy = row + dy;
+        if (iy < 0 || iy >= static_cast<int>(side)) continue;
+        for (int dx = 0; dx < 2; ++dx) {
+            // Keep a spark visible even when its light is split between LEDs.
+            const auto weight = std::min(255, weightsX[dx] * weightsY[dy] / 144);
+            const auto light = mix({}, color, weight);
+            auto& target = frame[iy * side + (column + dx) % side];
+            target = {std::max(target.r, light.r), std::max(target.g, light.g), std::max(target.b, light.b)};
+        }
+    }
+}
+
+void renderCountdown(const Scene& scene, const ThemeSpec& theme, uint32_t elapsedMs, unsigned side, Frame& frame) {
+    constexpr uint32_t kSpawnMs = 16;
+    constexpr uint32_t kMaxLifeMs = 820;
+    constexpr uint32_t kMinLifeMs = 440;
+    constexpr int kTrailMs = 38;
+    constexpr int kHalfGravity = 4 * 256;  // 8 pixels/s² on a 16×16 matrix.
+    constexpr uint8_t kFlare = 96;
+    constexpr Rgb kWhite{255, 248, 215};
+    constexpr Rgb kGold{255, 177, 42};
+    constexpr Rgb kEmber{255, 70, 5};
+    constexpr FirePalette kFlame{{kEmber, kGold, kWhite}};
+    std::fill_n(frame.begin(), side * side, Rgb{});
+
+    const int scale = static_cast<int>(side);
+    const int top = (scale - 1) * 256;
+    const unsigned flameRows = side / 2;
+    const auto maskRow = [flameRows](unsigned depth) { return depth * (kFireMaskRows - 1) / (flameRows - 1); };
+    const uint32_t flameSeed = scene.seed ^ 0x5e6f7a8bu;
+    const auto flame = [&](unsigned x, unsigned depth, uint32_t ms) {
+        return fireIntensity(x, depth, maskRow(depth), ms, flameSeed, kFlare);
+    };
+    // The fire's moving heat rows start at the upper rim and advance down the cylinder.
+    for (unsigned depth = 0; depth < flameRows; ++depth) {
+        const unsigned y = side - 1 - depth;
+        for (unsigned x = 0; x < side; ++x) {
+            const uint8_t hue = kFireHueMask[maskRow(depth)][x & 7] * 255 / kFireMaxHue;
+            frame[y * side + x] = mix({}, sample(kFlame, hue), flame(x, depth, elapsedMs));
+        }
+    }
+
+    const uint32_t oldestTick = (elapsedMs - std::min(elapsedMs, kMaxLifeMs)) / kSpawnMs;
+    // Recreate recent emissions from scene time so a lamp can join at any frame.
+    for (uint32_t tick = oldestTick; tick <= elapsedMs / kSpawnMs; ++tick) {
+        const uint32_t born = tick * kSpawnMs;
+        const int progress = uint64_t(born) * 110 / scene.durationMs;
+        if (hash(tick, 0, scene.seed) >= 105 + progress) continue;
+        const int age = elapsedMs - born;
+        const int life = kMinLifeMs + hash(tick, 1, scene.seed) * (kMaxLifeMs - kMinLifeMs) / 255;
+        if (age >= life) continue;
+
+        const int origin = hash(tick, 2, scene.seed) * scale;
+        const unsigned column = ((origin + 128) / 256) % side;
+        unsigned tip = flameRows - 1;
+        while (tip > 0 && flame(column, tip, born) < 38) --tip;
+        const int vx = (int(hash(tick, 3, scene.seed)) - 128) * 18;
+        const int vy = 256 * (8 + hash(tick, 4, scene.seed) * 10 / 255 + progress / 32);
+        const auto accent = hash(tick, 5, scene.seed);
+        const Rgb gold = accent < 64 ? mix(kGold, themeSpark(theme, accent), 96) : kGold;
+        const auto cooled = mix(kEmber, gold, (life - age) * 255 / life);
+        const int brightness = 255 - age * age * 255 / (life * life);
+        for (int trail = 0; trail < 3; ++trail) {
+            const int t = age - trail * kTrailMs;
+            if (t < 0) break;
+            const int x = origin + vx * t * scale / (1'000 * 16);
+            const int fall = vy * t / 1'000 + kHalfGravity * t * t / 1'000'000;
+            const int y = top - static_cast<int>(tip) * 256 - fall * scale / 16;
+            const int fade = brightness * (255 - trail * 78) / 255;
+            const int heat = std::max(0, 255 - age * 255 / 300 - trail * 102);
+            plotSpark(x, y, mix({}, mix(cooled, kWhite, heat), fade), side, frame);
+        }
     }
 }
 
@@ -769,10 +844,15 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
             renderSiren(elapsedMs - scene.durationMs, side, frame);
         }
         break;
-    case Effect::Countdown:
-        if (elapsedMs < scene.durationMs) renderCountdown(theme, elapsedMs, side, frame);
-        else renderInterlude(scene, theme, elapsedMs - scene.durationMs, side, frame);
+    case Effect::Countdown: {
+        if (elapsedMs < scene.durationMs) {
+            renderCountdown(scene, theme, elapsedMs, side, frame);
+        } else {
+            const auto interlude = Playback{scene}.visibleScene(nowMs);
+            renderInterlude(interlude, resolveTheme(interlude.color), elapsedMs - scene.durationMs, side, frame);
+        }
         break;
+    }
     case Effect::Siren:
         renderSiren(elapsedMs, side, frame);
         break;

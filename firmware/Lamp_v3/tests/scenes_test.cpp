@@ -150,23 +150,48 @@ void checkSparklerAndCountdown(lamp::MatrixSize size) {
     lamp::Playback playback{countdown};
     assert(playback.remainingMs(1'000) == 20'000);
     assert(playback.remainingMs(11'000) == 10'000);
+    assert(playback.visibleScene(20'999).effect == lamp::Effect::Countdown);
     assert(playback.remainingMs(21'000) == 0);
     assert(playback.visibleScene(21'000).effect == lamp::Effect::Interlude);
 
-    lamp::renderScene(countdown, 11'000, size, frame);
-    assert(sum(frame, &lamp::Rgb::b) > 0);
-    assert(std::all_of(frame.begin() + (side - 1) * side, frame.begin() + side * side,
-                       [](lamp::Rgb pixel) { return samePixel(pixel, {}); }));
-    lamp::renderScene(countdown, 20'000, size, frame);
-    assert(frame[(side - 1) * side].b > 0);
-    lamp::renderScene(countdown, 1'500, size, frame);
-    lamp::renderScene(countdown, 2'000, size, reference);
-    assert(sum(frame, &lamp::Rgb::b) > sum(reference, &lamp::Rgb::b));
-    lamp::renderScene(countdown, 21'000, size, frame);
-    lamp::renderScene({lamp::Effect::Interlude, 21'000}, 21'000, size, reference);
+    const auto topRow = frame.begin() + (side - 1) * side;
+    const auto end = frame.begin() + side * side;
+    lamp::renderScene(countdown, 1'000, size, frame);
+    const auto flameEdge = frame.begin() + (side / 2) * side;
+    assert(std::all_of(frame.begin(), flameEdge, [](lamp::Rgb pixel) { return samePixel(pixel, {}); }));
+    assert(std::any_of(flameEdge, topRow, [](lamp::Rgb pixel) { return pixel.r >= 100; }));
+
+    // At 15 ms only one spark has been emitted. Its white highlight spans the cylinder seam.
+    auto seam = countdown;
+    seam.seed = 0x6c2a982fu;
+    lamp::renderScene(seam, 1'015, size, frame);
+    const unsigned sparkRow = (side - side / 4 - 2) * side;
+    assert(frame[sparkRow].b > 10 && frame[sparkRow + side - 1].b > 10);
+
+    // The full ring stays visible while sparks fall into the bottom quarter on both sides.
+    std::array<bool, 2> lowerHalves{};
+    for (uint32_t t = 10'000; t < 11'000; t += 33) {
+        lamp::renderScene(countdown, t, size, frame);
+        assert(sum(frame, &lamp::Rgb::r) > sum(frame, &lamp::Rgb::b));
+        assert(std::all_of(topRow, end, [](lamp::Rgb pixel) { return pixel.r >= 100; }));
+        for (unsigned y = 0; y < side / 4; ++y) {
+            for (unsigned x = 0; x < side; ++x) {
+                if (frame[y * side + x].r >= 20) lowerHalves[x >= side / 2] = true;
+            }
+        }
+    }
+    assert(lowerHalves[0] && lowerHalves[1]);
+    lamp::renderScene(countdown, 10'500, size, frame);
+    lamp::renderScene(countdown, 10'550, size, reference);
+    assert(!sameFrame(frame, reference));
+    lamp::renderScene(countdown, 10'500, size, reference);
     assert(sameFrame(frame, reference));
-    lamp::renderScene(countdown, 21'000 + lamp::kInterludeLoopMs, size, frame);
-    assert(sameFrame(frame, reference));
+
+    for (const uint32_t t : {21'000u, 21'780u, 21'780u + lamp::kInterludeLoopMs}) {
+        lamp::renderScene(countdown, t, size, frame);
+        lamp::renderScene(playback.visibleScene(t), t, size, reference);
+        assert(sameFrame(frame, reference));
+    }
 }
 
 void checkMatrixLayouts(lamp::MatrixSize size) {
