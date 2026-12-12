@@ -90,6 +90,21 @@ struct Scene {
     uint32_t color = kDefaultColor;
 };
 
+struct GradientPalette {
+    std::array<Rgb, 8> stops;
+    unsigned count;
+    unsigned blendLimit = 65536;
+};
+GradientPalette gradientPalette(uint32_t color);
+void renderGradient(Frame& frame, MatrixSize size, const Scene& scene, uint64_t nowMs,
+                    const GradientPalette& palette, const uint8_t* order = nullptr);
+
+struct PulseSample {
+    Rgb peak;
+    unsigned intensity;  // 0..65536
+};
+PulseSample samplePulse(const Scene& scene, uint64_t nowMs);
+
 constexpr uint32_t kInterludeMs = 4'200;
 // Interlude runs as a regular looping scene: 16 beats of 550 ms bring the flash position and colour back to the start.
 constexpr uint32_t kInterludeLoopMs = 16 * 550;

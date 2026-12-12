@@ -204,6 +204,84 @@ void checkColorTests(MatrixSize size) {
     }
 }
 
+void checkWashes(MatrixSize size) {
+    const unsigned count = sideLength(size) * sideLength(size);
+    for (auto effect : {Effect::ColorCycle, Effect::Gradient}) {
+        for (auto color : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, customColor(255,255,255), customColor(80,40,120)}) {
+            for (unsigned power : {13, 33, 54, 153, 255}) {
+                BrightnessLimiter limiter(kLimit, kBudgetMa);
+                Frame frame{}, previous{};
+                unsigned changes = 0;
+                for (unsigned t = 0; t <= 480; ++t) {
+                    const Scene scene{effect, 0, 0, 1723, color};
+                    limiter.renderWash(frame, size, power, scene, t * 1000 / 30);
+                    output(frame, size, PixelScale{kScaleUnit});
+                    if (t > 240) {
+                        unsigned changed = 0;
+                        for (unsigned j = 0; j < count; ++j) {
+                            const auto p = frame[j], old = previous[j];
+                            if (color == kDefaultColor) assert(!p.r && p.b > p.g);
+                            if (p.r != old.r || p.g != old.g || p.b != old.b) ++changed;
+                            if (effect == Effect::ColorCycle) {
+                                for (auto c : {&Rgb::r, &Rgb::g, &Rgb::b}) {
+                                    const int delta = int(p.*c) - int(frame[0].*c);
+                                    assert(delta >= -1 && delta <= 1);
+                                }
+                            }
+                        }
+                        if (changed) ++changes;
+                        if (size == MatrixSize::Side16) assert(changed < count / 4);
+                    }
+                    previous = frame;
+                }
+                if (size == MatrixSize::Side16 && color == kDefaultColor)
+                    assert(changes > (power == 13 ? 90u : 210u));
+            }
+        }
+    }
+}
+
+void checkPulse(MatrixSize size) {
+    const unsigned count = sideLength(size) * sideLength(size);
+    for (auto color : {kDefaultColor, uint32_t(ColorTheme::Red), uint32_t(ColorTheme::Gold),
+                       uint32_t(ColorTheme::Rainbow), customColor(255,255,255), customColor(32,55,77)}) {
+        for (unsigned power : {1, 13, 33, 54, 153, 255}) {
+            BrightnessLimiter limiter(kLimit, kBudgetMa);
+            const Scene scene{Effect::Pulse, 123, 0, 0, color};
+            Frame frame{}, previous{};
+            unsigned top = 0, last = 0, changes = 0;
+            for (unsigned i = 0; i < 198; ++i) {
+                const auto t = i * 1000 / 30;
+                const auto sample = samplePulse(scene, scene.startMs + t);
+                limiter.renderPulse(frame, size, power, sample);
+                const auto total = output(frame, size, PixelScale{kScaleUnit});
+                for (unsigned j = 0; j < count; ++j) {
+                    const auto p = frame[j], old = previous[j];
+                    if (color == kDefaultColor) assert(!p.r && (p.b ? p.b > p.g : !p.g));
+                    if (t <= 1500) assert(p.r >= old.r && p.g >= old.g && p.b >= old.b);
+                    if (t >= 4500) assert(p.r <= old.r && p.g <= old.g && p.b <= old.b);
+                    if (t >= 1500 && t <= 4500) {
+                        assert(p.r == frame[0].r && p.g == frame[0].g && p.b == frame[0].b);
+                    }
+                }
+                if (!t || t >= 6000) assert(total == 0);
+                if (t == 1500) top = total;
+                if (t >= 1500 && t <= 4500) assert(total && total == top);
+                if (t > 4500 && t <= 6000) {
+                    if (total != last) ++changes;
+                    assert((last - total) * 10 <= top);
+                }
+                previous = frame;
+                last = total;
+            }
+            assert(changes >= 36);
+            if (size == MatrixSize::Side16 && color == kDefaultColor && power == 54) {
+                assert(top == 3 * count && changes == 45);
+            }
+        }
+    }
+}
+
 void checkScenes(MatrixSize size) {
     Frame frame{};
     BrightnessLimiter limiter(kLimit, kBudgetMa);
@@ -234,6 +312,8 @@ int main() {
         checkBlue(size);
         checkDarkGaps(size);
         checkColorTests(size);
+        checkPulse(size);
+        checkWashes(size);
         checkScenes(size);
     }
 }

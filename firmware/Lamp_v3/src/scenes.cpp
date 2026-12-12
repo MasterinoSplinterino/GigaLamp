@@ -245,16 +245,6 @@ Rgb spectrum(uint8_t phase) {
     return mix(stops[i], stops[(i + 1) % 8], (phase % 32) * 8);
 }
 
-// Smooth ambient sunset/twilight loop inspired by GyverLamp2 Sunset_Real_gp & comfy_gp.
-Rgb ambientGradient(uint8_t phase) {
-    constexpr Rgb stops[]{
-        {20, 12, 130}, {96, 14, 175}, {195, 22, 118}, {248, 72, 24},
-        {255, 168, 18}, {235, 62, 58}, {132, 16, 142}, {14, 58, 168},
-    };
-    const unsigned i = phase / 32;
-    return mix(stops[i], stops[(i + 1) % 8], (phase % 32) * 8);
-}
-
 uint8_t fireLineSample(unsigned x, uint32_t rowTick, uint32_t seed, uint8_t flare) {
     const unsigned floor = 78 + static_cast<unsigned>(flare) * 64 / 255;
     return static_cast<uint8_t>(floor + hash(x, rowTick, seed) * (255 - floor) / 255);
@@ -460,30 +450,6 @@ void renderFire(uint64_t elapsedMs, uint32_t remainingMs, uint32_t seed, unsigne
     }
 }
 
-void renderPulse(const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Frame& frame) {
-    constexpr uint32_t kFadeInMs = 1'500;
-    constexpr uint32_t kHoldMs = 3'000;
-    constexpr uint32_t kFadeOutMs = 1'500;
-    constexpr uint32_t kPauseMs = 600;
-    constexpr uint32_t kCycleMs = kFadeInMs + kHoldMs + kFadeOutMs + kPauseMs;
-
-    const uint32_t cycle = static_cast<uint32_t>(elapsedMs / kCycleMs);
-    const uint32_t pos = static_cast<uint32_t>(elapsedMs % kCycleMs);
-    uint8_t level = 0;
-    if (pos < kFadeInMs) {
-        const uint8_t e = smooth(pos * 255 / kFadeInMs);
-        level = static_cast<uint8_t>((e * e + 127) / 255);
-    } else if (pos < kFadeInMs + kHoldMs) {
-        level = 255;
-    } else if (pos < kFadeInMs + kHoldMs + kFadeOutMs) {
-        const uint32_t fall = kFadeInMs + kHoldMs + kFadeOutMs - pos;
-        const uint8_t e = smooth(fall * 255 / kFadeOutMs);
-        level = static_cast<uint8_t>((e * e + 127) / 255);
-    }
-    const Rgb base = theme.rainbow ? spectrum(static_cast<uint8_t>(cycle * 47)) : theme.mid;
-    std::fill_n(frame.begin(), side * side, mix({}, base, level));
-}
-
 void renderSparkler(uint64_t elapsedMs, uint32_t seed, unsigned side, Frame& frame) {
     constexpr uint32_t kLoopMs = 8'000;
     constexpr uint32_t kFallMs = 2'000;
@@ -632,26 +598,6 @@ void renderSiren(uint64_t elapsedMs, unsigned side, Frame& frame) {
         const auto blue = beam(oppositeDistance);
         for (unsigned y = 0; y < side; ++y) {
             frame[y * side + x] = {red, 0, blue};
-        }
-    }
-}
-
-void renderIdle(Effect effect, const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Frame& frame) {
-    constexpr uint32_t kLoopMs = 8'000;
-    const uint8_t phase = static_cast<uint8_t>((elapsedMs % kLoopMs) * 256 / kLoopMs);
-    auto sampleGrad = [&](uint8_t p) {
-        return theme.rainbow ? ambientGradient(p) : themeCycle(theme, p);
-    };
-    if (effect == Effect::ColorCycle) {
-        std::fill_n(frame.begin(), side * side, sampleGrad(phase));
-        return;
-    }
-    // GyverLamp2-style smooth vertical palette gradient gliding gently upward.
-    for (unsigned y = 0; y < side; ++y) {
-        const unsigned base = y * 92 / (side - 1);
-        for (unsigned x = 0; x < side; ++x) {
-            const uint8_t shimmer = wave(static_cast<uint8_t>(x * 256 / side + phase)) / 28;
-            frame[y * side + x] = sampleGrad(static_cast<uint8_t>(phase + base + shimmer));
         }
     }
 }
@@ -849,6 +795,69 @@ void renderBank(Effect effect, const ThemeSpec& theme, uint64_t elapsedMs, uint3
 
 }  // namespace
 
+GradientPalette gradientPalette(uint32_t color) {
+    const auto theme = resolveTheme(color);
+    if (theme.rainbow) {
+        return {{{{20, 12, 130}, {96, 14, 175}, {195, 22, 118}, {248, 72, 24},
+                  {255, 168, 18}, {235, 62, 58}, {132, 16, 142}, {14, 58, 168}}}, 8};
+    }
+    return {{{theme.low, theme.mid, theme.bright, theme.hot, theme.bright, theme.mid}}, 6};
+}
+
+void renderGradient(Frame& frame, MatrixSize size, const Scene& scene, uint64_t nowMs,
+                    const GradientPalette& palette, const uint8_t* order) {
+    const auto side = sideLength(size);
+    const auto period = loopDurationMs(scene.effect);
+    const auto elapsed = nowMs >= scene.startMs ? nowMs - scene.startMs : 0;
+    const unsigned phase = (elapsed % period) * 65536 / period;
+    const unsigned span = scene.effect == Effect::Gradient ? 92 * 256 : 0;
+    for (unsigned y = 0; y < side; ++y) {
+        const unsigned pos = ((phase + y * span / (side - 1)) & 65535) * palette.count;
+        const unsigned stop = pos >> 16;
+        Rgb a = palette.stops[stop], b = palette.stops[(stop + 1) % palette.count];
+        // Move along the line between two representable colours. A row can
+        // contain only neighbouring steps, including at the loop boundary.
+        const unsigned steps = std::max({1, std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
+        unsigned weight = pos & 65535;
+        if (palette.blendLimit < 65536) {
+            // A two-stop out-and-back cycle with only a fraction of a step available.
+            if (stop) {
+                std::swap(a, b);
+                weight = 65536 - weight;
+            }
+            weight = weight * palette.blendLimit >> 16;
+        }
+        const unsigned target = weight * steps;
+        const auto colorAt = [&](unsigned t) {
+            const auto channel = [&](unsigned from, unsigned to) {
+                return static_cast<uint8_t>((from * (steps - t) + to * t + steps / 2) / steps);
+            };
+            return Rgb{channel(a.r, b.r), channel(a.g, b.g), channel(a.b, b.b)};
+        };
+        const auto low = colorAt(target >> 16), high = colorAt(std::min(steps, (target >> 16) + 1));
+        const unsigned extra = ((target & 65535) * side * side + 32768) >> 16;
+        for (unsigned x = 0; x < side; ++x) {
+            const unsigned i = y * side + x;
+            frame[i] = (order ? order[i] < extra : (target & 65535) >= 32768) ? high : low;
+        }
+    }
+}
+
+PulseSample samplePulse(const Scene& scene, uint64_t nowMs) {
+    constexpr unsigned fade = 1500, hold = 3000;
+    const auto period = loopDurationMs(Effect::Pulse);
+    const auto elapsed = nowMs >= scene.startMs ? nowMs - scene.startMs : 0;
+    const unsigned pos = elapsed % period;
+    const unsigned remaining = pos < 2 * fade + hold ? 2 * fade + hold - pos : 0;
+    const unsigned t = std::min({pos, fade, remaining});
+    // Smoothstep in fixed point: keep fractional levels down to the last frame.
+    const uint64_t x = uint64_t(t) * 65536 / fade;
+    const unsigned intensity = (x * x * (3 * 65536 - 2 * x) + (1ULL << 31)) >> 32;
+    const auto theme = resolveTheme(scene.color);
+    const Rgb peak = theme.rainbow ? spectrum(static_cast<uint8_t>((elapsed / period) * 47)) : theme.mid;
+    return {peak, intensity};
+}
+
 void Playback::start(Scene scene) {
     base = scene;
     interlude.effect = Effect::Off;
@@ -911,7 +920,7 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
         break;
     case Effect::Gradient:
     case Effect::ColorCycle:
-        renderIdle(scene.effect, theme, elapsedMs, side, frame);
+        renderGradient(frame, size, scene, nowMs, gradientPalette(scene.color));
         break;
     case Effect::Perlin:
         renderPerlin(scene, theme, elapsedMs, side, frame);
@@ -933,9 +942,12 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
     case Effect::Lava:
         renderLava(scene, theme, elapsedMs, side, frame);
         break;
-    case Effect::Pulse:
-        renderPulse(theme, elapsedMs, side, frame);
+    case Effect::Pulse: {
+        const auto pulse = samplePulse(scene, nowMs);
+        const auto weight = static_cast<uint8_t>((pulse.intensity * 255 + 32768) >> 16);
+        std::fill_n(frame.begin(), side * side, mix({}, pulse.peak, weight));
         break;
+    }
     case Effect::Sparkler:
         renderSparkler(elapsedMs, scene.seed, side, frame);
         break;

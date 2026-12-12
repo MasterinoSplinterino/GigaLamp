@@ -395,11 +395,8 @@ led_strip_handle_t startMatrix() {
     return matrix;
 }
 
-void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level, const Scene& scene) {
+void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, lamp::PixelScale scale) {
     const auto side = lamp::sideLength(size);
-    auto scale = lamp::isColorTest(scene.effect)
-        ? limiter.prepareTest(lamp::testColor(scene.color), size, level)
-        : limiter.prepare(frame, size, level);
     unsigned outputSum = 0;
     uint32_t uniform = 0;
     unsigned lit = 0;
@@ -511,8 +508,22 @@ extern "C" void app_main() {
                 // Clear LEDs 64–255 left by the previous layout before the next 8×8 frame.
                 ESP_ERROR_CHECK(led_strip_clear(matrix));
             }
-            lamp::renderScene(scene, frameMs, size, frame);
-            showFrame(matrix, frame, size, scene.effect == Effect::Off ? 0 : frameBrightness, scene);
+            if (scene.effect == Effect::Pulse || scene.effect == Effect::Gradient || scene.effect == Effect::ColorCycle) {
+                if (scene.effect == Effect::Pulse) {
+                    limiter.renderPulse(frame, size, frameBrightness, lamp::samplePulse(scene, frameMs));
+                } else {
+                    limiter.renderWash(frame, size, frameBrightness, scene, frameMs);
+                }
+                showFrame(matrix, frame, size, {lamp::kScaleUnit});
+                // USB frame reports always describe the unscaled logical scene.
+                if (serialFrameRequested) lamp::renderScene(scene, frameMs, size, frame);
+            } else {
+                lamp::renderScene(scene, frameMs, size, frame);
+                const auto scale = lamp::isColorTest(scene.effect)
+                    ? limiter.prepareTest(lamp::testColor(scene.color), size, frameBrightness)
+                    : limiter.prepare(frame, size, scene.effect == Effect::Off ? 0 : frameBrightness);
+                showFrame(matrix, frame, size, scale);
+            }
             if (serialFrameRequested) {
                 serialFrameRequested = false;
                 reportFrame(frame, {scene.effect, size, remainingMs, frameBrightness, scene.color});
