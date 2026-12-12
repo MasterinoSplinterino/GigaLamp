@@ -1,4 +1,5 @@
 #include "brightness.h"
+#include "wifi_alert.h"
 
 #include <cassert>
 #include <cstdio>
@@ -287,6 +288,46 @@ void checkHall(MatrixSize size) {
     }
 }
 
+void checkWifiAlert(MatrixSize size) {
+    WifiAlert alarm;
+    alarm.update(WifiLink::Standalone, 0);
+    assert(!alarm.active(60000));
+    alarm.update(WifiLink::Offline, 60000);
+    assert(!alarm.active(74999) && alarm.active(75000));
+    alarm.update(WifiLink::Connected, 75100);
+    assert(!alarm.active(75100));
+    alarm.update(WifiLink::Offline, 76000);
+    alarm.update(WifiLink::Connected, 80999);
+    assert(!alarm.active(81000));
+    alarm.update(WifiLink::Offline, 82000);
+    alarm.update(WifiLink::Offline, 85000);
+    assert(!alarm.active(86999) && alarm.active(87000));
+    const auto side = sideLength(size);
+    BrightnessLimiter limiter(kLimit, kBudgetMa);
+    Frame frame{};
+    for (unsigned power : {1, 13, 54, 153, 255}) {
+        unsigned red = 0;
+        for (unsigned t : {0, 799, 800, 1399, 1400, 2400, 2800}) {
+            const auto scale = alarm.render(frame, size, power, 87000 + t, limiter);
+            output(frame, size, scale);
+            if (!t) red = scale.apply(frame[0]).r;
+            bool icon = false;
+            for (unsigned i = 0; i < side * side; ++i) {
+                const auto p = scale.apply(frame[i]);
+                if (i < 2 * side) {
+                    assert(p.r && p.r == red && !p.g && !p.b);
+                } else if (p.r || p.g || p.b) {
+                    assert(p.r >= p.g && p.g && !p.b);
+                    icon = true;
+                }
+            }
+            assert(icon == (t % 1400 < 800));
+        }
+    }
+    alarm.update(WifiLink::Connected, 90000);
+    assert(!alarm.active(90000));
+}
+
 void checkPulse(MatrixSize size) {
     const unsigned count = sideLength(size) * sideLength(size);
     for (auto color : {kDefaultColor, uint32_t(ColorTheme::Red), uint32_t(ColorTheme::Gold),
@@ -359,6 +400,7 @@ int main() {
         checkDarkGaps(size);
         checkColorTests(size);
         checkPulse(size);
+        checkWifiAlert(size);
         checkHall(size);
         checkWashes(size);
         checkScenes(size);

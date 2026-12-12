@@ -46,6 +46,7 @@ struct Response {
 };
 
 Settings settings{};
+std::atomic<bool> stationEnabled{false};
 std::atomic<bool> connected{false};
 std::atomic<bool> hubOnline{false};
 std::atomic<unsigned> disconnectReason{0};
@@ -384,7 +385,14 @@ esp_err_t startHubClient(HubControl& control) {
     ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), kTag, "station power save");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onNetworkEvent, nullptr), kTag, "disconnect handler");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onNetworkEvent, nullptr), kTag, "station IP handler");
-    return xTaskCreate(runClient, "lamp_hub", 12288, &control, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    if (xTaskCreate(runClient, "lamp_hub", 12288, &control, 4, nullptr) != pdPASS) return ESP_ERR_NO_MEM;
+    stationEnabled = true;
+    return ESP_OK;
+}
+
+lamp::WifiLink hubWifiLink() {
+    if (!stationEnabled) return lamp::WifiLink::Standalone;
+    return connected ? lamp::WifiLink::Connected : lamp::WifiLink::Offline;
 }
 
 void printHubStatus() {

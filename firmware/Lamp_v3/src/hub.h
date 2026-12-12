@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scenes.h"
+#include "wifi_alert.h"
 
 #include <array>
 #include <string_view>
@@ -38,4 +39,5 @@ struct HubControl {
 esp_err_t saveHubSettings(std::string_view json);
 esp_err_t joinHubFromNetwork(std::string_view json, std::string_view wifiPassword);
 esp_err_t startHubClient(HubControl& control);
+lamp::WifiLink hubWifiLink();
 void printHubStatus();

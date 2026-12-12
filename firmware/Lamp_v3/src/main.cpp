@@ -57,6 +57,7 @@ HubRevision receivedRevision{};
 HubRevision displayedRevision{};
 uint64_t lastHubContactMs = 0;
 bool serialFrameRequested = false;
+lamp::WifiAlert wifiAlert;
 
 struct StateLock {
     StateLock() { xSemaphoreTake(stateMutex, portMAX_DELAY); }
@@ -310,7 +311,8 @@ WebStatus getStatus() {
     const auto now = clockMs();
     const auto visible = playback.visibleScene(now);
     return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor,
-            estimatedLedMa.load(), framesShown.load(), uniformRgb.load(), litPixels.load()};
+            estimatedLedMa.load(), framesShown.load(), uniformRgb.load(), litPixels.load(),
+            wifiAlert.active(now) && visible.effect != Effect::Off};
 }
 
 void handleSerial(std::string_view command) {
@@ -488,6 +490,7 @@ extern "C" void app_main() {
             uint32_t remainingMs = 0;
             uint8_t frameBrightness;
             HubRevision frameRevision{};
+            bool showWifiAlert;
             {
                 StateLock lock;
                 nowUs = esp_timer_get_time();
@@ -500,6 +503,8 @@ extern "C" void app_main() {
                     pendingShow.reset();
                 }
                 scene = playback.visibleScene(frameMs);
+                wifiAlert.update(hubWifiLink(), frameMs);
+                showWifiAlert = wifiAlert.active(frameMs) && scene.effect != Effect::Off;
                 size = matrixSize;
                 frameBrightness = brightness;
                 if (serialFrameRequested) remainingMs = playback.remainingMs(frameMs);
@@ -509,7 +514,10 @@ extern "C" void app_main() {
                 ESP_ERROR_CHECK(led_strip_clear(matrix));
             }
             const bool pulse = scene.effect == Effect::Pulse || scene.effect == Effect::Interlude;
-            if (pulse || scene.effect == Effect::Gradient || scene.effect == Effect::ColorCycle) {
+            if (showWifiAlert) {
+                const auto scale = wifiAlert.render(frame, size, frameBrightness, frameMs, limiter);
+                showFrame(matrix, frame, size, scale);
+            } else if (pulse || scene.effect == Effect::Gradient || scene.effect == Effect::ColorCycle) {
                 if (pulse) {
                     limiter.renderPulse(frame, size, frameBrightness, lamp::samplePulse(scene, frameMs));
                 } else {

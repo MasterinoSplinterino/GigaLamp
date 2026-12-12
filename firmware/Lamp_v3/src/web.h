@@ -18,6 +18,7 @@ struct WebStatus {
     uint32_t framesShown = 0;
     uint32_t uniformRgb = kMixedRgb;
     unsigned litPixels = 0;
+    bool wifiAlert = false;
 };
 
 struct WebControl {
