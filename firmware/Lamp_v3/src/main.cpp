@@ -37,7 +37,7 @@ constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
 lamp::BrightnessLimiter limiter{CONFIG_LAMP_MAX_BRIGHTNESS, CONFIG_LAMP_LED_MA};
 std::atomic<unsigned> estimatedLedMa{0};
 std::atomic<uint32_t> framesShown{0};
-constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, version, wifi, join <JSON>, help";
+constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, solid, stripe, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, version, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
 constexpr char kBrightnessKey[] = "brightness";
@@ -391,9 +391,11 @@ led_strip_handle_t startMatrix() {
     return matrix;
 }
 
-void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level) {
+void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize size, uint8_t level, const Scene& scene) {
     const auto side = lamp::sideLength(size);
-    auto scale = limiter.prepare(frame, size, level);
+    auto scale = lamp::isColorTest(scene.effect)
+        ? limiter.prepareTest(lamp::testColor(scene.color), size, level)
+        : limiter.prepare(frame, size, level);
     unsigned outputSum = 0;
     const uint8_t turn = orientation.load();
     for (std::size_t y = 0; y < side; ++y) {
@@ -498,7 +500,7 @@ extern "C" void app_main() {
                 ESP_ERROR_CHECK(led_strip_clear(matrix));
             }
             lamp::renderScene(scene, frameMs, size, frame);
-            showFrame(matrix, frame, size, scene.effect == Effect::Off ? 0 : frameBrightness);
+            showFrame(matrix, frame, size, scene.effect == Effect::Off ? 0 : frameBrightness, scene);
             if (serialFrameRequested) {
                 serialFrameRequested = false;
                 reportFrame(frame, {scene.effect, size, remainingMs, frameBrightness, scene.color});

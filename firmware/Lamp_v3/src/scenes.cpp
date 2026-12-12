@@ -15,6 +15,7 @@ constexpr struct { Effect effect; const char* name; } effectNames[]{
     {Effect::Helix, "helix"}, {Effect::Confetti, "confetti"}, {Effect::Particles, "particles"},
     {Effect::Vortex, "vortex"}, {Effect::Lava, "lava"}, {Effect::Pulse, "pulse"},
     {Effect::Sparkler, "sparkler"}, {Effect::Countdown, "countdown"},
+    {Effect::Solid, "solid"}, {Effect::Stripe, "stripe"},
 };
 constexpr struct { ColorTheme theme; const char* name; } colorNames[]{
     {ColorTheme::Blue, "blue"}, {ColorTheme::Cyan, "cyan"}, {ColorTheme::Violet, "violet"},
@@ -49,6 +50,8 @@ bool parseEffect(std::string_view name, Effect& effect) {
 
 uint32_t loopDurationMs(Effect effect) {
     switch (effect) {
+    case Effect::Solid: return 0;
+    case Effect::Stripe: return 3'200;
     case Effect::Siren: return 3'600;
     case Effect::Comets:
     case Effect::Rain:
@@ -68,6 +71,24 @@ uint32_t loopDurationMs(Effect effect) {
     case Effect::Countdown: return 0;
     }
     return 0;
+}
+
+Rgb testColor(uint32_t color) {
+    if (color & kCustomColorFlag) {
+        return {static_cast<uint8_t>(color >> 16), static_cast<uint8_t>(color >> 8), static_cast<uint8_t>(color)};
+    }
+    // Test the three channels independently. Never cycle, even on Rainbow.
+    switch (static_cast<ColorTheme>(color)) {
+    case ColorTheme::Blue: return {0, 0, 255};
+    case ColorTheme::Emerald: return {0, 255, 0};
+    case ColorTheme::Red: return {255, 0, 0};
+    case ColorTheme::Cyan: return {0, 255, 255};
+    case ColorTheme::Violet: return {128, 0, 255};
+    case ColorTheme::Sunset: return {255, 0, 128};
+    case ColorTheme::Gold: return {255, 160, 0};
+    case ColorTheme::Rainbow: return {255, 255, 255};
+    }
+    return {};
 }
 
 bool parseColor(std::string_view value, uint32_t& color) {
@@ -855,6 +876,17 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
     const auto side = sideLength(size);
     const ThemeSpec theme = resolveTheme(scene.color);
     switch (scene.effect) {
+    case Effect::Solid:
+        std::fill_n(frame.begin(), side * side, testColor(scene.color));
+        break;
+    case Effect::Stripe: {
+        const auto period = loopDurationMs(scene.effect);
+        const unsigned x = (elapsedMs % period) * side / period;
+        const auto color = testColor(scene.color);
+        std::fill_n(frame.begin(), side * side, Rgb{});
+        for (unsigned y = 0; y < side; ++y) frame[y * side + x] = color;
+        break;
+    }
     case Effect::Off:
         std::fill_n(frame.begin(), side * side, Rgb{});
         break;

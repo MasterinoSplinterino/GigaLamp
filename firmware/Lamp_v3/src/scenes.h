@@ -69,8 +69,15 @@ enum class Effect {
     Pulse,
     Sparkler,
     Countdown,
+    Solid,
+    Stripe,
 };
 
+constexpr bool isColorTest(Effect effect) {
+    return effect == Effect::Solid || effect == Effect::Stripe;
+}
+
+Rgb testColor(uint32_t color);
 const char* effectName(Effect effect);
 bool parseEffect(std::string_view name, Effect& effect);
 uint32_t loopDurationMs(Effect effect);

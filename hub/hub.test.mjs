@@ -69,6 +69,16 @@ try {
             body: effect,
         });
         assert.equal(cmd.status, 200, `command ${effect} failed`);
+        if (effect === "solid" || effect === "stripe") {
+            nowMs += 101;
+            const ready = await syncLamp(lampA, undefined, "16", "14");
+            assert.equal(ready.json.base.effect, effect);
+            const old = await syncLamp(lampB, undefined, "16", "13");
+            assert.equal(old.json.base.effect, "off");
+            const status = await req(hub.base, "/api/status");
+            assert.equal(status.json.effect, effect);
+            assert.equal(status.json.lamps.find(l => l.id === lampB).needsColorTestUpdate, true);
+        }
     }
 
     const countdown = await req(hub.base, "/api/command", {
@@ -203,7 +213,7 @@ try {
     assert.equal(delOffline.json.total, 1);
 
     // 8. Preview endpoint serves new GyverLamp2 effects with custom palettes
-    for (const eff of ["gradient", "confetti", "particles", "vortex", "lava", "comets", "sparkler", "countdown"]) {
+    for (const eff of ["solid", "stripe", "gradient", "confetti", "particles", "vortex", "lava", "comets", "sparkler", "countdown"]) {
         const pBlue = await fetch(`${hub.base}/preview/frames/${eff}/16?palette=blue`);
         assert.equal(pBlue.status, 200, `preview ${eff} blue failed`);
         const pHex = await fetch(`${hub.base}/preview/frames/${eff}/16?palette=%230072ff`);

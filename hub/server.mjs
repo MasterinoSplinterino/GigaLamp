@@ -21,9 +21,12 @@ const usbBridge = fileURLToPath(new URL("./lamp_usb.py", import.meta.url));
 const runFile = promisify(execFile);
 
 export const HUB_EFFECTS = new Set([
-    "gradient", "color", "pulse", "sparkler", "countdown", "siren", "off", "perlin",
+    "gradient", "color", "solid", "stripe", "pulse", "sparkler", "countdown", "siren", "off", "perlin",
     "comets", "rain", "helix", "confetti", "particles", "vortex", "lava",
 ]);
+
+const needsColorTestUpdate = (effect, firmware) =>
+    (effect === "solid" || effect === "stripe") && !(Number(firmware) >= 14);
 
 export const HUB_PALETTES = new Set([
     "blue", "cyan", "violet", "sunset", "gold", "red", "emerald", "rainbow",
@@ -189,6 +192,12 @@ export function createHub(options = {}) {
         const expectedAck = epoch + "/" + desired.revision;
         const lamps = registry.listLamps(now, expectedAck, updateList(registry.clients));
         const onlineLamps = lamps.filter(lamp => lamp.online);
+        for (const lamp of onlineLamps) {
+            if (!lamp.finding && needsColorTestUpdate(effect, lamp.firmware)) {
+                lamp.applied = false;
+                lamp.needsColorTestUpdate = true;
+            }
+        }
         const applied = onlineLamps.filter(lamp => lamp.applied).length;
         const result = {
             hub: true,
@@ -334,6 +343,11 @@ export function createHub(options = {}) {
             }, now);
             const update = onLampSync(id, firmware, confirmed, req.headers["x-lamp-attempt"], req.headers["x-lamp-update"]);
             const payload = registry.payloadForLamp(id, desired, epoch, now, update);
+            // Unknown scenes cause older lamps to reject the whole sync packet,
+            // including the OTA offer. Keep those lamps dark until upgraded.
+            if (needsColorTestUpdate(payload.base.effect, firmware)) {
+                payload.base = { ...payload.base, effect: "off" };
+            }
             if (renewing) payload.hubToken = token;
             return json(res, payload);
         }

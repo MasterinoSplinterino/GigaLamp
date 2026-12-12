@@ -35,7 +35,7 @@ struct PixelScale {
     const uint16_t* thresholds;
 
     Rgb apply(Rgb pixel, unsigned index) const {
-        const unsigned bias = thresholds[index];
+        const unsigned bias = thresholds ? thresholds[index] : kScaleUnit / 2;
         const auto channel = [this, bias](unsigned value) {
             return static_cast<uint8_t>((value * gain + bias) / kScaleUnit);
         };
@@ -48,6 +48,25 @@ public:
     constexpr BrightnessLimiter(uint8_t maximum, unsigned ledMa)
         : maximumGain(maximum * 256u),
           budget(ledMa * 255 / kChannelMa) {}
+
+    // Both diagnostic patterns use the same per-pixel value, calculated as
+    // if the entire matrix were lit. No Bayer pattern, fading or peak history.
+    PixelScale prepareTest(Rgb color, MatrixSize size, uint8_t requested) {
+        const unsigned count = sideLength(size) * sideLength(size);
+        const unsigned brightest = std::max({color.r, color.g, color.b});
+        peak = 0;
+        level = 0;
+        if (!brightest || !requested) return {0, nullptr};
+        const unsigned minimum = (kScaleUnit / 2 + brightest - 1) / brightest;
+        unsigned lo = 0, hi = maximumGain + 1;
+        while (hi - lo > 1) {
+            const unsigned mid = (lo + hi) / 2;
+            const auto p = PixelScale{mid, nullptr}.apply(color, 0);
+            if (count * (p.r + p.g + p.b) <= budget) lo = mid;
+            else hi = mid;
+        }
+        return {std::min(lo, std::max(minimum, lo * requested / 255)), nullptr};
+    }
 
     PixelScale prepare(const Frame& frame, MatrixSize size, uint8_t requested) {
         const unsigned count = sideLength(size) * sideLength(size);

@@ -76,7 +76,7 @@ const lamps = Array.from({ length: lampCount }, (_, i) => ({
     id: "a100000000" + (i + 1).toString(16).padStart(2, "0"),
     online: true,
     matrix: 16,
-    firmware: "3",
+    firmware: "14",
     latencyMs: 8 + (i % 4) * 7,
     ack: "000000000000/0",
     receivedRevision: "",

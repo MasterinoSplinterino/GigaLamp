@@ -352,6 +352,8 @@ input[type=checkbox] { width: 18px; height: 18px; }
 <script>
 const names = {timer:"Голубой огонь", countdown:"Таймер 20 секунд", interlude:"Перебивка", siren:"Красно-синяя сирена", pulse:"Пульсация", sparkler:"Бенгальский огонь", perlin:"Шум Перлина", gradient:"Градиент", color:"Смена цвета", off:"Погашена"};
 const catalog = [
+  ["solid", "Заливка", "Один цвет на всей матрице, без движения"],
+  ["stripe", "Бегущая полоса", "Один столбец проходит круг за 3,2 с без смены цвета"],
   ["comets", "Кометы", "Два цветных хвоста движутся навстречу"],
   ["rain", "Световой дождь", "Мятные капли падают с разной скоростью"],
   ["helix", "Двойная спираль", "Две яркие ленты вращаются вокруг лампы"],
@@ -431,6 +433,9 @@ for (const [id, name, description] of catalog) {
   row.append(play, label);
   document.querySelector("#catalog").append(row);
 }
+const testColors = {red:"#ff0000", emerald:"#00ff00", blue:"#0000ff", cyan:"#00ffff",
+  violet:"#8000ff", sunset:"#ff0080", gold:"#ffa000", rainbow:"#ffffff"};
+const isColorTest = effect => effect === "solid" || effect === "stripe";
 const paletteInfo = [
   ["blue", "Синий", "linear-gradient(135deg,#0624b2,#0072ff 52%,#22d4ff)", 212],
   ["cyan", "Бирюза", "linear-gradient(135deg,#004a80,#00b9d2 55%,#5cf5dd)", 184],
@@ -489,10 +494,22 @@ function drawPixel(x, y, side, color) {
 
 // The Wi-Fi API reports a scene, not its frames. Only USB supplies actual pixels.
 function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0) {
-  const phase = reducedMotion.matches || effect === "off" ? 0 : Math.floor(performance.now() / 100) * Math.PI / 40;
+  const still = reducedMotion.matches || effect === "off" || effect === "solid";
+  const phase = still ? 0 : effect === "stripe" ? Math.floor(performance.now() * side / 3200) % side
+    : Math.floor(performance.now() / 100) * Math.PI / 40;
   const key = [effect, side, fireHue, palette, progress, phase].join(":");
   if (painted === key) return;
   painted = key;
+  if (isColorTest(effect)) {
+    const color = testColors[palette] || palette;
+    drawing.clearRect(0, 0, pixels.width, pixels.height);
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        drawPixel(x, y, side, effect === "solid" || x === phase ? color : "#151e2c");
+      }
+    }
+    return;
+  }
   const preset = paletteInfo.find(p => p[0] === palette);
   const baseHue = palette?.startsWith("#") ? hexToHue(palette) : (preset ? preset[3] : 212);
   const height = progress * side;
@@ -593,8 +610,18 @@ function setState(state) {
   effectLabel.textContent = names[state.effect] || "—";
   const pal = state.palette || "blue";
   const foundPal = paletteInfo.find(p => p[0] === pal);
-  paletteName.value = foundPal ? foundPal[1] : pal.toUpperCase();
-  for (const btn of swatchButtons) btn.setAttribute("aria-pressed", btn.dataset.palette === pal ? "true" : "false");
+  const test = isColorTest(state.effect);
+  const title = foundPal ? foundPal[1] : pal.toUpperCase();
+  const testName = id => ({emerald:"Зелёный", rainbow:"Белый", sunset:"Розовый"})[id];
+  paletteName.value = test ? (testName(pal) || title) + " · без смены" : title;
+  for (const btn of swatchButtons) {
+    const id = btn.dataset.palette;
+    const [, name, bg] = paletteInfo.find(p => p[0] === id);
+    btn.style.background = test ? testColors[id] : bg;
+    btn.title = (test && testName(id)) || name;
+    btn.setAttribute("aria-label", "Цвет: " + btn.title);
+    btn.setAttribute("aria-pressed", id === pal ? "true" : "false");
+  }
   customWrap.dataset.active = pal.startsWith("#") ? "true" : "false";
   if (pal.startsWith("#") && document.activeElement !== customColor) customColor.value = pal;
   customWrap.style.background = pal.startsWith("#") ? pal : "";
@@ -783,7 +810,8 @@ function renderFleet(state) {
     const name = row.querySelector(".lamp-name");
     if (name.textContent !== lamp.name) name.textContent = lamp.name;
     name.dataset.online = lamp.online;
-    const statusText = !lamp.online ? "Не в сети" : lamp.finding ? "Поиск" : lamp.applied ? "Сцена принята" : "Синхронизация…";
+    const statusText = !lamp.online ? "Не в сети" : lamp.finding ? "Поиск" :
+      lamp.needsColorTestUpdate ? "Для теста нужна v14" : lamp.applied ? "Сцена принята" : "Синхронизация…";
     row.querySelector(".lamp-sub").textContent = [
       lamp.name !== "Лампа " + String(lamp.slot).padStart(2, "0") && "№ " + lamp.slot,
       statusText, lamp.matrix + "×" + lamp.matrix, lamp.rotation && lamp.rotation + "°",

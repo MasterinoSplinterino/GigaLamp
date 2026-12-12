@@ -93,6 +93,38 @@ void checkLowLight(MatrixSize size) {
     }
 }
 
+void checkColorTests(MatrixSize size) {
+    const unsigned side = sideLength(size);
+    BrightnessLimiter limiter(kLimit, kBudgetMa);
+    Frame frame{};
+    for (const auto effect : {Effect::Solid, Effect::Stripe}) {
+        Effect parsed{};
+        assert(parseEffect(effectName(effect), parsed) && parsed == effect);
+        for (auto color : {uint32_t(ColorTheme::Red), uint32_t(ColorTheme::Emerald), uint32_t(ColorTheme::Blue),
+                           uint32_t(ColorTheme::Rainbow), customColor(211, 37, 3), customColor(0, 0, 0)}) {
+            const auto rgb = testColor(color);
+            for (unsigned level : {1, 13, 54, 255}) {
+                const auto scale = limiter.prepareTest(rgb, size, level);
+                const auto ref = scale.apply(rgb, 0);
+                if (level && (rgb.r || rgb.g || rgb.b)) assert(ref.r || ref.g || ref.b);
+                if (color == uint32_t(ColorTheme::Red)) assert(ref.r && !ref.g && !ref.b);
+                if (color == uint32_t(ColorTheme::Blue)) assert(!ref.r && !ref.g && ref.b);
+                if (color == uint32_t(ColorTheme::Emerald)) assert(!ref.r && ref.g && !ref.b);
+                for (unsigned ms = 0; ms <= 6400; ms += 50) {
+                    renderScene({effect, 0, 0, 0, color}, ms, size, frame);
+                    for (unsigned i = 0; i < side * side; ++i) {
+                        const bool on = effect == Effect::Solid || i % side == (ms % 3200) * side / 3200;
+                        const auto expected = on ? ref : Rgb{};
+                        const auto p = scale.apply(frame[i], i);
+                        assert(p.r == expected.r && p.g == expected.g && p.b == expected.b);
+                    }
+                    output(frame, size, scale);
+                }
+            }
+        }
+    }
+}
+
 void checkScenes(MatrixSize size) {
     Frame frame{};
     BrightnessLimiter limiter(kLimit, kBudgetMa);
@@ -120,6 +152,7 @@ int main() {
     for (auto size : {lamp::MatrixSize::Side8, lamp::MatrixSize::Side16}) {
         checkSteps(size);
         checkLowLight(size);
+        checkColorTests(size);
         checkScenes(size);
     }
 }
