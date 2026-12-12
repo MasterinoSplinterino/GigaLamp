@@ -15,6 +15,14 @@ config LAMP_MAX_BRIGHTNESS
     range 1 255
     default 128
 
+config LAMP_LED_MA
+    int "Estimated RGB current budget in mA (excludes idle and controller)"
+    range 1 15360
+    default 200
+    help
+        Test profile for limited power. Allow separately for pixel idle load
+        and the ESP32. Raise only after verifying the external supply.
+
 config LAMP_WIFI_SSID
     string "Preconfigured Wi-Fi SSID (empty = USB pairing only)"
     default ""
