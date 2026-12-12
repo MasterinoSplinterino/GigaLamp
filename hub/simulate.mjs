@@ -76,7 +76,7 @@ const lamps = Array.from({ length: lampCount }, (_, i) => ({
     id: "a100000000" + (i + 1).toString(16).padStart(2, "0"),
     online: true,
     matrix: 16,
-    firmware: "14",
+    firmware: "17",
     latencyMs: 8 + (i % 4) * 7,
     ack: "000000000000/0",
     receivedRevision: "",
@@ -117,8 +117,8 @@ function visibleSceneFor(lamp, localNow) {
             effect: base.effect === "countdown" ? "interlude" : "siren",
             elapsedMs: localNow - deadline,
             durationMs: 300000,
-            seed: 0,
-            color: "blue",
+            seed: base.interludeSeed ?? base.seed,
+            color: base.color || "blue",
             brightness,
         };
     }

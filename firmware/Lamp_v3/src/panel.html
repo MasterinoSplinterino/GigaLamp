@@ -221,7 +221,7 @@ input[type=checkbox] { width: 18px; height: 18px; }
         <canvas id="pixels" width="512" height="512" aria-hidden="true"></canvas>
         <div class="scene">
           <div>
-            <p>Предпросмотр</p>
+            <p id="preview-label">Предпросмотр</p>
             <div id="effect">—</div>
             <span id="count" aria-label="Остаток времени" hidden></span>
           </div>
@@ -492,8 +492,93 @@ function drawPixel(x, y, side, color) {
   drawing.fill();
 }
 
+// Preview the ten scheduled positions, including offline slots. The actual
+// connection status lives in the lamp cards below.
+function hallLights(ms, seed) {
+  function hash(x, y) {
+    let v = seed ^ Math.imul(x, 0x9e3779b9) ^ Math.imul(y, 0x85ebca6b);
+    v = Math.imul(v ^ (v >>> 16), 0x7feb352d);
+    return (v ^ (v >>> 15)) >>> 24;
+  }
+  function shuffle(round) {
+    const ids = Array.from({length:10}, (_, i) => i);
+    for (let i = 9; i > 0; --i) {
+      const j = hash(round, i) * (i + 1) >> 8;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    return ids;
+  }
+  const lights = Array(10).fill(null);
+  const round = Math.floor(ms / 5600);
+  for (let r = Math.max(0, round - 1); r <= round; ++r) {
+    const order = shuffle(r);
+    if (r) {
+      const prev = shuffle(r - 1);
+      for (let i = 0; i < 4; ++i) {
+        const j = order.findIndex((id, k) => k >= i && !prev.includes(id, 6 + i));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+    order.forEach((id, i) => {
+      const beat = r * 10 + i;
+      const age = ms - beat * 560 - (hash(beat, 11) * 160 >> 8);
+      if (age < 0 || age >= 2000) return;
+      const t = Math.min(1, age / 800, (2000 - age) / 1000);
+      lights[id] = {level:t * t * (3 - 2 * t), phase:hash(beat, 12)};
+    });
+  }
+  return lights;
+}
+
+function hallSpectrum(phase) {
+  const stops = [[255,36,4], [255,172,0], [65,244,4], [0,218,164],
+                 [0,135,255], [67,17,242], [228,8,179], [255,25,68]];
+  const i = phase >> 5, w = (phase % 32) * 8;
+  const rgb = stops[i].map((c,k) => Math.round((c * (255 - w) + stops[(i + 1) % 8][k] * w) / 255));
+  return "rgb(" + rgb.join(",") + ")";
+}
+
+function drawHall(palette) {
+  const ms = reducedMotion.matches ? 3600 : performance.now() - current.hallOrigin;
+  const lights = hallLights(Math.max(0, ms), current.hall?.seed ?? 1723);
+  drawing.clearRect(0, 0, pixels.width, pixels.height);
+  drawing.save();
+  drawing.textAlign = "center";
+  drawing.textBaseline = "middle";
+  const compact = pixels.clientWidth < 150;
+  drawing.font = compact ? "600 56px system-ui" : "600 30px system-ui";
+  lights.forEach((light, i) => {
+    const x = i < 3 ? 130 + i * 126 : i < 7 ? 67 + (i - 3) * 126 : 130 + (i - 7) * 126;
+    const y = i < 3 ? 105 : i < 7 ? 256 : 407;
+    drawing.beginPath();
+    drawing.arc(x, y, 49, 0, Math.PI * 2);
+    drawing.fillStyle = "#182234";
+    drawing.fill();
+    if (light) {
+      const color = palette === "rainbow" ? hallSpectrum(light.phase) : testColors[palette] || palette;
+      drawing.save();
+      drawing.globalAlpha = light.level;
+      drawing.shadowBlur = 44;
+      drawing.shadowColor = drawing.fillStyle = color;
+      drawing.fill();
+      drawing.restore();
+    }
+    drawing.fillStyle = light ? "#fff" : "#91a4be";
+    drawing.shadowBlur = 5;
+    drawing.shadowColor = "#000";
+    drawing.fillText(String(i + 1).padStart(compact ? 1 : 2, "0"), x, y);
+    drawing.shadowBlur = 0;
+  });
+  drawing.restore();
+}
+
 // The Wi-Fi API reports a scene, not its frames. Only USB supplies actual pixels.
 function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0) {
+  if (effect === "interlude") {
+    painted = "";
+    drawHall(palette);
+    return;
+  }
   const still = reducedMotion.matches || effect === "off" || effect === "solid";
   const phase = still ? 0 : effect === "stripe" ? Math.floor(performance.now() * side / 3200) % side
     : Math.floor(performance.now() / 100) * Math.PI / 40;
@@ -531,7 +616,6 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0)
       if (effect === "color") light = 52 + drift * 18;
       const lit = {
         timer: v + wave * 0.25 > 0.54,
-        interlude: Math.abs(u - v * .26 - .30 - drift * .28) < .20,
         siren: Math.abs(u - .5 - drift * .3) < .22,
         perlin: light > 6,
         gradient: true,
@@ -552,7 +636,7 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0)
       else if (effect === "sparkler" || effect === "countdown") hue = 43;
       else if (effect === "siren") hue = x >= side / 2 ? 220 : 354;
       else if (baseHue === null) {
-        hue = {interlude:34, perlin:166 + wave * 55, gradient:270 + v * 125, color:phase * 180 / Math.PI, pulse:212,
+        hue = {perlin:166 + wave * 55, gradient:270 + v * 125, color:phase * 180 / Math.PI, pulse:212,
                comets:v < .5 ? 185 : 25, rain:154, helix:265 + v * 120,
                confetti:(x * 47 + y * 83) % 360, particles:(x * 61 + y * 31) % 360,
                vortex:195 + wave * 95, lava:10 + wave * 35}[effect];
@@ -589,7 +673,12 @@ function updateClock() {
 }
 
 function setState(state) {
-  current = {...state, deadline: performance.now() + state.remainingMs};
+  const now = performance.now();
+  const hallOrigin = state.hall ? now - state.hall.elapsedMs
+    : current?.effect === "interlude" ? current.hallOrigin : now;
+  current = {...state, deadline: now + state.remainingMs, hallOrigin};
+  document.querySelector("#preview-label").textContent =
+    !usb && state.effect === "interlude" ? "Схема · 10 ламп" : "Предпросмотр";
   status.dataset.online = "true";
   status.textContent = usb ? "USB на связи" : state.hub ? "Хаб на связи" : "На связи";
   document.querySelector("#panel-links").hidden = !(usb || (state.hub && local));
@@ -611,13 +700,15 @@ function setState(state) {
   const pal = state.palette || "blue";
   const foundPal = paletteInfo.find(p => p[0] === pal);
   const test = isColorTest(state.effect);
+  const hall = state.effect === "interlude";
   const title = foundPal ? foundPal[1] : pal.toUpperCase();
   const testName = id => ({emerald:"Зелёный", rainbow:"Белый", sunset:"Розовый"})[id];
-  paletteName.value = test ? (testName(pal) || title) + " · без смены" : title;
+  paletteName.value = test ? (testName(pal) || title) + " · без смены"
+    : hall && pal === "rainbow" ? "Случайные цвета" : title;
   for (const btn of swatchButtons) {
     const id = btn.dataset.palette;
     const [, name, bg] = paletteInfo.find(p => p[0] === id);
-    btn.style.background = test ? testColors[id] : bg;
+    btn.style.background = test || (hall && id !== "rainbow") ? testColors[id] : bg;
     btn.title = (test && testName(id)) || name;
     btn.setAttribute("aria-label", "Цвет: " + btn.title);
     btn.setAttribute("aria-pressed", id === pal ? "true" : "false");

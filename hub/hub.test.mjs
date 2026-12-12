@@ -98,6 +98,11 @@ try {
     const expiredCountdown = await req(hub.base, "/api/status");
     assert.equal(expiredCountdown.json.effect, "interlude");
     assert.equal(expiredCountdown.json.remainingMs, 0);
+    const secondCountdown = await syncLamp(lampB);
+    assert.equal(secondCountdown.json.base.seed, countdownSync.json.base.seed);
+    assert.equal(countdownSync.json.base.interludeSeed >>> 4, expiredCountdown.json.hall.seed);
+    assert.equal(secondCountdown.json.base.interludeSeed >>> 4, expiredCountdown.json.hall.seed);
+    assert.notEqual(countdownSync.json.base.interludeSeed, secondCountdown.json.base.interludeSeed);
 
     // Acknowledge latest revision from both lamps
     const syncA2 = await syncLamp(lampA);
@@ -120,18 +125,23 @@ try {
     assert.equal(edited.json.lamps[1].id, lampA);
     assert.equal(edited.json.lamps[1].slot, 2);
 
-    // 5. Wave Interlude should stagger startMs in slot order (lampB slot 1 before lampA slot 2)
+    // 5. A shared clock and shuffle, with a different position for each lamp.
     await req(hub.base, "/api/command", {
         method: "POST",
         headers: { "X-Lamp-Panel": "1" },
         body: "interlude",
     });
-    const waveB = await syncLamp(lampB);
-    const waveA = await syncLamp(lampA);
-    assert.equal(waveB.json.base.effect, "interlude");
-    assert.equal(waveA.json.interlude, null);
-    assert.equal(waveA.json.base.startMs - waveB.json.base.startMs, 280);
-    assert.notEqual(waveA.json.base.seed, waveB.json.base.seed);
+    const hallB = await syncLamp(lampB);
+    const hallA = await syncLamp(lampA);
+    assert.equal(hallB.json.base.effect, "interlude");
+    assert.equal(hallA.json.interlude, null);
+    assert.equal(hallA.json.base.startMs, hallB.json.base.startMs);
+    assert.equal(hallA.json.base.seed >>> 4, hallB.json.base.seed >>> 4);
+    assert.equal(hallA.json.base.seed & 15, 1);
+    assert.equal(hallB.json.base.seed & 15, 0);
+    nowMs += 100;
+    const hallStatus = await req(hub.base, "/api/status");
+    assert.equal(hallStatus.json.hall.seed, hallA.json.base.seed >>> 4);
 
     // 6. Per-lamp Find highlight affects only lampA
     const findOn = await req(hub.base, `/api/lamps/${lampA}/find`, {
@@ -150,6 +160,7 @@ try {
     nowMs += 6500;
     const afterFindA = await syncLamp(lampA);
     assert.equal(afterFindA.json.base.effect, "interlude");
+    assert.deepEqual(afterFindA.json.base, hallA.json.base);
     assert.equal(afterFindA.json.epoch, duringFindB.json.epoch);
 
     // 7. Brightness & palette persistence + registry persistence across hub restart

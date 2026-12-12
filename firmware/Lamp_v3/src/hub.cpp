@@ -124,6 +124,10 @@ bool parseScene(const cJSON* json, int64_t offset, lamp::Scene& scene) {
     scene.startMs = static_cast<uint64_t>(localStart);
     scene.durationMs = static_cast<uint32_t>(duration);
     scene.seed = static_cast<uint32_t>(seed);
+    uint64_t interludeSeed = 0;
+    if (cJSON_GetObjectItemCaseSensitive(json, "interludeSeed")
+        && !jsonNumber(json, "interludeSeed", UINT32_MAX, interludeSeed)) return false;
+    scene.interludeSeed = static_cast<uint32_t>(interludeSeed);
     return true;
 }
 

@@ -508,8 +508,9 @@ extern "C" void app_main() {
                 // Clear LEDs 64–255 left by the previous layout before the next 8×8 frame.
                 ESP_ERROR_CHECK(led_strip_clear(matrix));
             }
-            if (scene.effect == Effect::Pulse || scene.effect == Effect::Gradient || scene.effect == Effect::ColorCycle) {
-                if (scene.effect == Effect::Pulse) {
+            const bool pulse = scene.effect == Effect::Pulse || scene.effect == Effect::Interlude;
+            if (pulse || scene.effect == Effect::Gradient || scene.effect == Effect::ColorCycle) {
+                if (pulse) {
                     limiter.renderPulse(frame, size, frameBrightness, lamp::samplePulse(scene, frameMs));
                 } else {
                     limiter.renderWash(frame, size, frameBrightness, scene, frameMs);

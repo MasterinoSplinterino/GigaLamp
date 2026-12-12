@@ -65,7 +65,7 @@ uint32_t loopDurationMs(Effect effect) {
     case Effect::Vortex:
     case Effect::Lava:
     case Effect::Sparkler: return 8'000;
-    case Effect::Interlude: return kInterludeLoopMs;
+    case Effect::Interlude:  // Shuffled continuously, no fixed loop.
     case Effect::Off:
     case Effect::FireTimer:
     case Effect::Countdown: return 0;
@@ -359,24 +359,63 @@ void renderPerlin(const Scene& scene, const ThemeSpec& theme, uint64_t elapsedMs
     }
 }
 
-void renderInterlude(const Scene& scene, const ThemeSpec& theme, uint64_t elapsedMs, unsigned side, Frame& frame) {
-    constexpr unsigned pulseMs = 550;
-    const unsigned beat = elapsedMs / pulseMs;
-    const unsigned time = elapsedMs % pulseMs;
-    const unsigned envelope = time < 100 ? time * 220 / 100
-        : time < 460 ? (460 - time) * 220 / 360 : 0;
-    const unsigned center = (hash(0, 0, scene.seed) + beat * 5) % kMaxSide;
-    const Rgb primary = theme.rainbow ? Rgb{255, 142, 45} : mix(theme.bright, theme.hot, 64);
-    const Rgb alt = theme.rainbow ? Rgb{107, 151, 255} : mix(theme.mid, theme.secondary, 128);
-    const Rgb color = (beat % 2 == 0) ? primary : alt;
-    for (unsigned y = 0; y < side; ++y) {
-        for (unsigned x = 0; x < side; ++x) {
-            const unsigned angle = (x * kMaxSide / side + y * 4 / side + kMaxSide - center) % kMaxSide;
-            const unsigned distance = std::min(angle, kMaxSide - angle);
-            const unsigned strength = distance < 5 ? envelope * (5 - distance) / 5 : 0;
-            frame[y * side + x] = mix({}, color, strength);
+// Each lamp reconstructs the same shuffled list from scene time. No
+// per-flash messages, mutable random state or dependency on online count.
+using HallOrder = std::array<uint8_t, kHallSize>;
+HallOrder shuffleHall(uint32_t round, uint32_t seed) {
+    HallOrder order{};
+    for (unsigned i = 0; i < order.size(); ++i) order[i] = i;
+    for (unsigned i = order.size() - 1; i; --i) {
+        const unsigned j = hash(round, i, seed) * (i + 1) / 256;
+        std::swap(order[i], order[j]);
+    }
+    return order;
+}
+
+HallOrder hallOrder(uint32_t round, uint32_t seed) {
+    auto order = shuffleHall(round, seed);
+    if (!round) return order;
+    const auto previous = shuffleHall(round - 1, seed);
+    // Keep at least five beats between starts on a lamp. Only the first
+    // six entries ever move, so the preceding tail is known without replay.
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto first = previous.begin() + 6 + i;
+        for (unsigned j = i; j < 6; ++j) {
+            if (std::find(first, previous.end(), order[j]) == previous.end()) {
+                std::swap(order[i], order[j]);
+                break;
+            }
         }
     }
+    return order;
+}
+
+unsigned fadeIntensity(unsigned t, unsigned duration) {
+    const uint64_t x = uint64_t(std::min(t, duration)) * 65536 / duration;
+    return (x * x * (3 * 65536 - 2 * x) + (1ULL << 31)) >> 32;
+}
+
+PulseSample hallPulse(const Scene& scene, uint64_t elapsed) {
+    // Hub packs a shared shuffle seed and the lamp's zero-based position.
+    const uint32_t seed = scene.seed >> 4;
+    const unsigned lamp = (scene.seed & 15) % kHallSize;
+    const uint32_t round = elapsed / kRoundMs;
+    const unsigned pos = elapsed % kRoundMs;
+    // A previous round's last light can still be fading out.
+    for (unsigned back = 0; back <= 1 && back <= round; ++back) {
+        const auto order = hallOrder(round - back, seed);
+        const unsigned index = std::find(order.begin(), order.end(), lamp) - order.begin();
+        const uint32_t beat = (round - back) * kHallSize + index;
+        const unsigned start = index * kBeatMs + hash(beat, 11, seed) * 160 / 256;
+        const unsigned now = pos + back * kRoundMs;
+        constexpr unsigned duration = 2000, rise = 800, fall = 1000;
+        if (now < start || now >= start + duration) continue;
+        const unsigned age = now - start;
+        const Rgb color = scene.color == uint32_t(ColorTheme::Rainbow)
+            ? spectrum(hash(beat, 12, seed)) : testColor(scene.color);
+        return {color, std::min(fadeIntensity(age, rise), fadeIntensity(duration - age, fall))};
+    }
+    return {};
 }
 
 void renderFire(uint64_t elapsedMs, uint32_t remainingMs, uint32_t seed, unsigned side, Frame& frame) {
@@ -845,14 +884,13 @@ void renderGradient(Frame& frame, MatrixSize size, const Scene& scene, uint64_t 
 
 PulseSample samplePulse(const Scene& scene, uint64_t nowMs) {
     constexpr unsigned fade = 1500, hold = 3000;
-    const auto period = loopDurationMs(Effect::Pulse);
     const auto elapsed = nowMs >= scene.startMs ? nowMs - scene.startMs : 0;
+    if (scene.effect == Effect::Interlude) return hallPulse(scene, elapsed);
+    const auto period = loopDurationMs(Effect::Pulse);
     const unsigned pos = elapsed % period;
     const unsigned remaining = pos < 2 * fade + hold ? 2 * fade + hold - pos : 0;
     const unsigned t = std::min({pos, fade, remaining});
-    // Smoothstep in fixed point: keep fractional levels down to the last frame.
-    const uint64_t x = uint64_t(t) * 65536 / fade;
-    const unsigned intensity = (x * x * (3 * 65536 - 2 * x) + (1ULL << 31)) >> 32;
+    const unsigned intensity = fadeIntensity(t, fade);
     const auto theme = resolveTheme(scene.color);
     const Rgb peak = theme.rainbow ? spectrum(static_cast<uint8_t>((elapsed / period) * 47)) : theme.mid;
     return {peak, intensity};
@@ -876,7 +914,11 @@ Scene Playback::visibleScene(uint64_t nowMs) const {
         && nowMs - interlude.startMs < kInterludeMs && (!alarm || interlude.startMs >= deadline)) {
         return interlude;
     }
-    if (alarm) return {base.effect == Effect::Countdown ? Effect::Interlude : Effect::Siren, deadline};
+    if (alarm && base.effect == Effect::Countdown) {
+        return {Effect::Interlude, deadline, kDefaultTimerMs,
+                base.interludeSeed ? base.interludeSeed : base.seed, base.color};
+    }
+    if (alarm) return {Effect::Siren, deadline};
     return base;
 }
 
@@ -911,7 +953,7 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
             renderCountdown(scene, theme, elapsedMs, side, frame);
         } else {
             const auto interlude = Playback{scene}.visibleScene(nowMs);
-            renderInterlude(interlude, resolveTheme(interlude.color), elapsedMs - scene.durationMs, side, frame);
+            renderScene(interlude, nowMs, size, frame);
         }
         break;
     }
@@ -942,6 +984,7 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
     case Effect::Lava:
         renderLava(scene, theme, elapsedMs, side, frame);
         break;
+    case Effect::Interlude:
     case Effect::Pulse: {
         const auto pulse = samplePulse(scene, nowMs);
         const auto weight = static_cast<uint8_t>((pulse.intensity * 255 + 32768) >> 16);
@@ -950,9 +993,6 @@ void renderScene(const Scene& scene, uint64_t nowMs, MatrixSize size, Frame& fra
     }
     case Effect::Sparkler:
         renderSparkler(elapsedMs, scene.seed, side, frame);
-        break;
-    case Effect::Interlude:
-        renderInterlude(scene, theme, elapsedMs, side, frame);
         break;
     }
 }

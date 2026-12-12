@@ -11,7 +11,7 @@ import { startBleBridge } from "./ble.mjs";
 import { startHubAdvertisement } from "./discovery.mjs";
 import { startLanDiscovery } from "./lan-discovery.mjs";
 import { startFirmwareUpdates, startSelfUpdate, usbFirmwareStatus } from "./github-updates.mjs";
-import { createRegistry } from "./registry.mjs";
+import { createRegistry, hallSeed } from "./registry.mjs";
 import { downloadImage, offerUpdate, onLampSync, updateList } from "./updates.mjs";
 
 const panel = new URL("../firmware/Lamp_v3/src/panel.html", import.meta.url);
@@ -213,6 +213,10 @@ export function createHub(options = {}) {
             onboarding: onboardingStatus(configDir),
             usbFirmware: usbFirmwareStatus(configDir),
         };
+        if (effect === "interlude") {
+            const start = interlude?.startMs ?? (base.effect === "countdown" ? deadline : base.startMs);
+            result.hall = { seed: hallSeed(1, start) >>> 4, elapsedMs: Math.max(0, now - start) };
+        }
         if (includeLocalMeta) {
             const addr = pairingAddress();
             if (addr) result.lanUrl = `http://${addr}:${port}/`;

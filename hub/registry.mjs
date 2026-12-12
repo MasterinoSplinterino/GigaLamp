@@ -4,7 +4,13 @@ import { join } from "node:path";
 
 const ONLINE_TIMEOUT_MS = 5000;
 const FIND_DURATION_MS = 6000;
-const WAVE_STEP_MS = 280;
+// Ten slots share a shuffle. Preserve the ordinal even if a neighbour
+// disconnects. Additional groups of ten use a different shuffle.
+export function hallSeed(slot, startMs) {
+    const group = Math.floor((slot - 1) / 10);
+    const random = Math.imul(Math.floor(startMs) + 1, 0x9e3779b9) ^ Math.imul(group, 0x85ebca6b);
+    return (((random & ~15) || 16) | ((slot - 1) % 10)) >>> 0;
+}
 
 function writeJsonAtomic(file, value) {
     const tmp = `${file}.tmp.${process.pid}.${randomBytes(4).toString("hex")}`;
@@ -172,15 +178,6 @@ export function createRegistry(configDir) {
         return { status: 200, finding: true, durationMs: FIND_DURATION_MS };
     }
 
-    function onlineSortedIds(now) {
-        prune(now);
-        return [...live.keys()].sort((a, b) => {
-            const sa = records.get(a)?.slot ?? 999;
-            const sb = records.get(b)?.slot ?? 999;
-            return sa - sb || a.localeCompare(b);
-        });
-    }
-
     function orientationOf(id) {
         const meta = records.get(id);
         return ((meta?.rotation ?? 0) / 90) | (meta?.mirror ? 4 : 0);
@@ -207,16 +204,16 @@ export function createRegistry(configDir) {
             };
         }
 
-        // Interlude flashes travel across the hall as a wave: each lamp starts a step later in slot order.
-        const wave = scene => {
-            const ordered = onlineSortedIds(now);
-            if (!scene || ordered.length < 2) return scene;
-            const rank = Math.max(0, ordered.indexOf(id));
-            const slot = records.get(id)?.slot ?? (rank + 1);
-            return { ...scene, startMs: scene.startMs + rank * WAVE_STEP_MS, seed: (scene.seed + slot * 97) >>> 0 };
+        const slot = records.get(id)?.slot ?? 1;
+        const assign = scene => {
+            if (scene?.effect === "interlude") return { ...scene, seed: hallSeed(slot, scene.startMs) };
+            if (scene?.effect === "countdown") {
+                return { ...scene, interludeSeed: hallSeed(slot, scene.startMs + scene.durationMs) };
+            }
+            return scene;
         };
-        const base = desired.base?.effect === "interlude" ? wave(desired.base) : desired.base;
-        const interlude = wave(desired.interlude);
+        const base = assign(desired.base);
+        const interlude = assign(desired.interlude);
 
         return { ...desired, base, interlude, brightness, epoch, hubNowMs: now, orientation, matrix: matrixSetting, update };
     }

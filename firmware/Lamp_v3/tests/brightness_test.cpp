@@ -241,6 +241,52 @@ void checkWashes(MatrixSize size) {
     }
 }
 
+void checkHall(MatrixSize size) {
+    constexpr unsigned rounds = 100;
+    for (auto color : {uint32_t(ColorTheme::Red), uint32_t(ColorTheme::Rainbow)}) {
+        unsigned litSamples = 0, samples = 0;
+        for (unsigned slot = 0; slot < kHallSize; ++slot) {
+            BrightnessLimiter limiter(kLimit, kBudgetMa);
+            const Scene scene{Effect::Interlude, 0, 0, 0x60321af0u + slot, color};
+            Frame frame{};
+            unsigned lastStart = 0, starts = 0, previous = 0;
+            Rgb tint{};
+            bool varied = false, fading = false;
+            for (unsigned ms = 0; ms < rounds * kRoundMs; ms += 33) {
+                const auto pulse = samplePulse(scene, ms);
+                limiter.renderPulse(frame, size, 153, pulse);
+                const auto sum = output(frame, size, PixelScale{kScaleUnit});
+                if (pulse.intensity && !previous) {
+                    if (starts) {
+                        assert(ms - lastStart >= 2600);
+                        varied |= tint.r != pulse.peak.r || tint.b != pulse.peak.b || tint.g != pulse.peak.g;
+                    }
+                    lastStart = ms;
+                    ++starts;
+                    tint = pulse.peak;
+                    fading = false;
+                }
+                if (pulse.intensity) {
+                    assert(tint.r == pulse.peak.r && tint.g == pulse.peak.g && tint.b == pulse.peak.b);
+                    if (color == uint32_t(ColorTheme::Red)) assert(tint.r == 255 && !tint.g && !tint.b);
+                    if (pulse.intensity < previous) fading = true;
+                    if (fading) assert(pulse.intensity <= previous);
+                } else if (previous) {
+                    assert(ms - lastStart >= 1950 && ms - lastStart <= 2050);
+                }
+                previous = pulse.intensity;
+                litSamples += sum > 0;
+                ++samples;
+            }
+            assert(starts == rounds);
+            assert(varied == (color == uint32_t(ColorTheme::Rainbow)));
+        }
+        const double mean = double(kHallSize) * litSamples / samples;
+        assert(mean > 3.3 && mean < 3.7);
+        std::printf("10 lamps, %u rounds, palette %u: %.2f lit on average\n", rounds, color, mean);
+    }
+}
+
 void checkPulse(MatrixSize size) {
     const unsigned count = sideLength(size) * sideLength(size);
     for (auto color : {kDefaultColor, uint32_t(ColorTheme::Red), uint32_t(ColorTheme::Gold),
@@ -313,6 +359,7 @@ int main() {
         checkDarkGaps(size);
         checkColorTests(size);
         checkPulse(size);
+        checkHall(size);
         checkWashes(size);
         checkScenes(size);
     }

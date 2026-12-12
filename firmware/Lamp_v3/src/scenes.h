@@ -88,6 +88,7 @@ struct Scene {
     uint32_t durationMs = kDefaultTimerMs;
     uint32_t seed = 0;
     uint32_t color = kDefaultColor;
+    uint32_t interludeSeed = 0;  // After countdown. Keep the countdown itself in sync.
 };
 
 struct GradientPalette {
@@ -106,8 +107,9 @@ struct PulseSample {
 PulseSample samplePulse(const Scene& scene, uint64_t nowMs);
 
 constexpr uint32_t kInterludeMs = 4'200;
-// Interlude runs as a regular looping scene: 16 beats of 550 ms bring the flash position and colour back to the start.
-constexpr uint32_t kInterludeLoopMs = 16 * 550;
+constexpr unsigned kHallSize = 10;
+constexpr unsigned kBeatMs = 560;
+constexpr unsigned kRoundMs = kHallSize * kBeatMs;
 constexpr uint32_t kCountdownMs = 20'000;
 
 struct Playback {

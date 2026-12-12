@@ -193,7 +193,7 @@ void checkSparklerAndCountdown(lamp::MatrixSize size) {
     lamp::renderScene(countdown, 10'500, size, reference);
     assert(sameFrame(frame, reference));
 
-    for (const uint32_t t : {21'000u, 21'780u, 21'780u + lamp::kInterludeLoopMs}) {
+    for (const uint32_t t : {21'000u, 21'780u, 21'780u + lamp::kRoundMs}) {
         lamp::renderScene(countdown, t, size, frame);
         lamp::renderScene(playback.visibleScene(t), t, size, reference);
         assert(sameFrame(frame, reference));
@@ -234,14 +234,23 @@ void checkInterludeAndPerlin(lamp::MatrixSize size) {
 
     lamp::Frame frame{};
     lamp::Frame reference{};
-    const lamp::Scene interlude{Effect::Interlude, 0, lamp::kDefaultTimerMs, 1723};
-    lamp::renderScene(interlude, 100, size, frame);
-    lamp::renderScene(interlude, 800, size, reference);
-    assert(sum(frame, &lamp::Rgb::b) > 0 && sum(frame, &lamp::Rgb::r) == 0);
-    assert(!sameFrame(frame, reference));
-    lamp::renderScene(interlude, lamp::kInterludeLoopMs * 5 + 100, size, frame);
-    lamp::renderScene(interlude, 100, size, reference);
-    assert(sameFrame(frame, reference));
+    const auto count = lamp::sideLength(size) * lamp::sideLength(size);
+    for (unsigned slot = 0; slot < lamp::kHallSize; ++slot) {
+        const unsigned seed = 0x134ac290u + slot;
+        const auto color = lamp::customColor(255, 0, 0);
+        const lamp::Scene countdown{Effect::Countdown, 1000, lamp::kCountdownMs, 1723, color, seed};
+        const lamp::Scene interlude{Effect::Interlude, 21000, lamp::kDefaultTimerMs, seed, color};
+        bool lit = false;
+        for (unsigned t = 21000; t < 21000 + lamp::kRoundMs * 3; t += 33) {
+            lamp::renderScene(interlude, t, size, frame);
+            lamp::renderScene(countdown, t, size, reference);
+            assert(sameFrame(frame, reference));
+            assert(!frame[0].g && !frame[0].b);
+            lit |= frame[0].r == 255;
+            assert(std::all_of(frame.begin(), frame.begin() + count, [&](auto p){ return samePixel(p, frame[0]); }));
+        }
+        assert(lit);
+    }
     lamp::renderScene(playback.base, 11'300, size, frame);
     lamp::renderScene(playback.base, 12'300, size, reference);
     assert(!sameFrame(frame, reference));
@@ -309,7 +318,7 @@ int main() {
                             lamp::Effect::Perlin, lamp::Effect::Comets, lamp::Effect::Rain,
                             lamp::Effect::Helix, lamp::Effect::Confetti, lamp::Effect::Particles,
                             lamp::Effect::Vortex, lamp::Effect::Lava, lamp::Effect::Pulse,
-                            lamp::Effect::Sparkler, lamp::Effect::Interlude}) {
+                            lamp::Effect::Sparkler}) {
             const uint32_t period = lamp::loopDurationMs(effect);
             assert(period > 0 && period % 50 == 0);
             lamp::Scene s{effect, 0, lamp::kDefaultTimerMs, 1723, blue};
