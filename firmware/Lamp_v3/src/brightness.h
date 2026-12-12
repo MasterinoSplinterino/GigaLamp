@@ -12,20 +12,34 @@ namespace lamp {
 constexpr unsigned kChannelMa = 20;
 constexpr unsigned kScaleUnit = 255 * 256;
 
+// A fixed Bayer threshold per logical pixel. Sharing it across RGB keeps
+// equal channels equal and preserves their order, even at one PWM step.
+template<unsigned Side>
+constexpr auto makeThresholds() {
+    std::array<uint16_t, Side * Side> table{};
+    for (unsigned i = 0; i < table.size(); ++i) {
+        unsigned rank = 0;
+        for (unsigned bit = 1; bit < Side; bit <<= 1) {
+            const unsigned x = !!((i % Side) & bit), y = !!((i / Side) & bit);
+            rank = 4 * rank + 2 * (x ^ y) + y;
+        }
+        table[i] = (2 * rank + 1) * kScaleUnit / (2 * Side * Side);
+    }
+    return table;
+}
+inline constexpr auto thresholds8 = makeThresholds<8>();
+inline constexpr auto thresholds16 = makeThresholds<16>();
+
 struct PixelScale {
     unsigned gain;
-    // Carry the rounding error across pixels of the same colour. A dense
-    // frame at low gain would otherwise round every single channel to zero.
-    unsigned red = kScaleUnit / 2, green = kScaleUnit / 2, blue = kScaleUnit / 2;
+    const uint16_t* thresholds;
 
-    uint8_t channel(uint8_t value, unsigned& remainder) const {
-        const unsigned scaled = value * gain + remainder;
-        remainder = scaled % kScaleUnit;
-        return static_cast<uint8_t>(scaled / kScaleUnit);
-    }
-
-    Rgb apply(Rgb pixel) {
-        return {channel(pixel.r, red), channel(pixel.g, green), channel(pixel.b, blue)};
+    Rgb apply(Rgb pixel, unsigned index) const {
+        const unsigned bias = thresholds[index];
+        const auto channel = [this, bias](unsigned value) {
+            return static_cast<uint8_t>((value * gain + bias) / kScaleUnit);
+        };
+        return {channel(pixel.r), channel(pixel.g), channel(pixel.b)};
     }
 };
 
@@ -33,8 +47,7 @@ class BrightnessLimiter {
 public:
     constexpr BrightnessLimiter(uint8_t maximum, unsigned ledMa)
         : maximumGain(maximum * 256u),
-          // Reserve two RGB units for rounding the three channel totals.
-          budget(std::max(2u, ledMa * 255 / kChannelMa) - 2) {}
+          budget(ledMa * 255 / kChannelMa) {}
 
     PixelScale prepare(const Frame& frame, MatrixSize size, uint8_t requested) {
         const unsigned count = sideLength(size) * sideLength(size);
@@ -55,7 +68,33 @@ public:
         constexpr unsigned step = 8;
         if (requested > level) level = std::min<unsigned>(requested, level + step);
         else level -= std::min<unsigned>(step, level - requested);
-        return {fullScale * level / 255};
+        PixelScale scale{fullScale * level / 255,
+                         size == MatrixSize::Side8 ? thresholds8.data() : thresholds16.data()};
+        // The sum of the biases is at most half a step per channel. When
+        // close to the limit check actual quantized output, not just gain.
+        const unsigned margin = 3 * count / 2;
+        if (budget >= margin && uint64_t(sum) * scale.gain <= uint64_t(budget - margin) * kScaleUnit) {
+            return scale;
+        }
+        const auto fits = [&](unsigned gain) {
+            const PixelScale candidate{gain, scale.thresholds};
+            unsigned total = 0;
+            for (unsigned i = 0; i < count; ++i) {
+                const auto p = candidate.apply(frame[i], i);
+                total += p.r + p.g + p.b;
+            }
+            return total <= budget;
+        };
+        if (!fits(scale.gain)) {
+            unsigned lo = 0, hi = scale.gain;
+            while (hi - lo > 1) {
+                const unsigned mid = (lo + hi) / 2;
+                if (fits(mid)) lo = mid;
+                else hi = mid;
+            }
+            scale.gain = lo;
+        }
+        return scale;
     }
 
 private:

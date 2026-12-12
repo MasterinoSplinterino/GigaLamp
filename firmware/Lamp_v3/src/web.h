@@ -12,6 +12,8 @@ struct WebStatus {
     uint32_t remainingMs;
     uint8_t brightness;
     uint32_t color = lamp::kDefaultColor;
+    unsigned ledEstimateMa = 0;
+    uint32_t framesShown = 0;
 };
 
 struct WebControl {

@@ -15,6 +15,9 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -59,13 +62,18 @@ esp_err_t sendStatus(httpd_req_t* request) {
     lamp::formatColor(state.color, palette);
     uint8_t mac[6];
     ESP_RETURN_ON_ERROR(esp_read_mac(mac, ESP_MAC_WIFI_STA), kTag, "read MAC");
-    char json[320];
+    const auto reset = esp_reset_reason();
+    const auto uptime = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
+    char json[480];
     std::snprintf(json, sizeof(json),
                   "{\"lamp\":true,\"id\":\"%02x%02x%02x%02x%02x%02x\",\"firmware\":\"%s\","
-                  "\"effect\":\"%s\",\"matrix\":%u,\"remainingMs\":%" PRIu32 ",\"brightness\":%u,\"palette\":\"%s\"}",
+                  "\"effect\":\"%s\",\"matrix\":%u,\"remainingMs\":%" PRIu32 ",\"brightness\":%u,\"palette\":\"%s\","
+                  "\"uptimeSec\":%" PRIu32 ",\"framesShown\":%" PRIu32 ",\"resetReason\":%d,\"brownout\":%s,"
+                  "\"ledEstimateMa\":%u,\"ledBudgetMa\":%u}",
                   unsigned(mac[0]), unsigned(mac[1]), unsigned(mac[2]), unsigned(mac[3]), unsigned(mac[4]), unsigned(mac[5]),
                   esp_app_get_description()->version, effectName(state.effect), lamp::sideLength(state.matrixSize), state.remainingMs,
-                  unsigned(state.brightness), palette);
+                  unsigned(state.brightness), palette, uptime, state.framesShown, int(reset),
+                  reset == ESP_RST_BROWNOUT ? "true" : "false", state.ledEstimateMa, unsigned(CONFIG_LAMP_LED_MA));
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     return httpd_resp_sendstr(request, json);

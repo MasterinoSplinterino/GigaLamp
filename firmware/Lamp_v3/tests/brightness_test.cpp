@@ -12,7 +12,7 @@ constexpr unsigned kLimit = 128;
 unsigned output(const Frame& frame, MatrixSize size, PixelScale scale) {
     unsigned total = 0;
     for (unsigned i = 0; i < sideLength(size) * sideLength(size); ++i) {
-        const auto p = scale.apply(frame[i]);
+        const auto p = scale.apply(frame[i], i);
         assert(p.r <= kLimit && p.g <= kLimit && p.b <= kLimit);
         assert(p.r <= frame[i].r && p.g <= frame[i].g && p.b <= frame[i].b);
         total += p.r + p.g + p.b;
@@ -68,6 +68,31 @@ void checkSteps(MatrixSize size) {
     }
 }
 
+void checkLowLight(MatrixSize size) {
+    const unsigned count = sideLength(size) * sideLength(size);
+    for (unsigned percent : {5, 10, 15, 21, 25}) {
+        Frame frame{}, previous{};
+        BrightnessLimiter limiter(kLimit, kBudgetMa);
+        unsigned changes = 0;
+        const Scene scene{Effect::ColorCycle, 0, 0, 1723, static_cast<uint32_t>(ColorTheme::Gold)};
+        for (unsigned t = 0; t < 300; ++t) {
+            renderScene(scene, t * 1000 / 30, size, frame);
+            const auto scale = limiter.prepare(frame, size, (percent * 255 + 50) / 100);
+            output(frame, size, scale);
+            for (unsigned i = 0; i < count; ++i) {
+                const auto p = scale.apply(frame[i], i);
+                // Gold must not turn a single LED pure green or blue.
+                assert(p.r >= p.g && p.g >= p.b);
+                const auto last = previous[i];
+                if (t >= 30 && (last.r != p.r || last.g != p.g || last.b != p.b)) ++changes;
+                previous[i] = p;
+            }
+        }
+        // At 30 fps a slowly evolving wash should leave most LEDs steady.
+        assert(changes * 10 < 270 * count);
+    }
+}
+
 void checkScenes(MatrixSize size) {
     Frame frame{};
     BrightnessLimiter limiter(kLimit, kBudgetMa);
@@ -94,6 +119,7 @@ void checkScenes(MatrixSize size) {
 int main() {
     for (auto size : {lamp::MatrixSize::Side8, lamp::MatrixSize::Side16}) {
         checkSteps(size);
+        checkLowLight(size);
         checkScenes(size);
     }
 }

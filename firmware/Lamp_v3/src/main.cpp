@@ -35,7 +35,8 @@ constexpr uint32_t kFireSeed = 1723;
 constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
 lamp::BrightnessLimiter limiter{CONFIG_LAMP_MAX_BRIGHTNESS, CONFIG_LAMP_LED_MA};
-unsigned estimatedLedMa = 0;
+std::atomic<unsigned> estimatedLedMa{0};
+std::atomic<uint32_t> framesShown{0};
 constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, version, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
 constexpr char kMatrixSizeKey[] = "matrix_side";
@@ -305,7 +306,7 @@ WebStatus getStatus() {
     StateLock lock;
     const auto now = clockMs();
     const auto visible = playback.visibleScene(now);
-    return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor};
+    return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor, estimatedLedMa.load(), framesShown.load()};
 }
 
 void handleSerial(std::string_view command) {
@@ -328,7 +329,7 @@ void handleSerial(std::string_view command) {
         printHubStatus();
         const auto reset = esp_reset_reason();
         std::printf("Reset=%d brownout=%s LED_estimate_mA=%u LED_budget_mA=%u\n",
-                    int(reset), reset == ESP_RST_BROWNOUT ? "yes" : "no", estimatedLedMa, unsigned(CONFIG_LAMP_LED_MA));
+                    int(reset), reset == ESP_RST_BROWNOUT ? "yes" : "no", estimatedLedMa.load(), unsigned(CONFIG_LAMP_LED_MA));
     } else if (command == "frame") {
         serialFrameRequested = true;
     } else if (command.starts_with("join ")) {
@@ -397,7 +398,7 @@ void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize s
     const uint8_t turn = orientation.load();
     for (std::size_t y = 0; y < side; ++y) {
         for (std::size_t x = 0; x < side; ++x) {
-            const auto pixel = scale.apply(frame[y * side + x]);
+            const auto pixel = scale.apply(frame[y * side + x], y * side + x);
             outputSum += pixel.r + pixel.g + pixel.b;
             std::size_t px = turn & 4 ? side - 1 - x : x, py = y;
             switch (turn & 3) {
@@ -410,6 +411,7 @@ void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize s
     }
     ESP_ERROR_CHECK(led_strip_refresh(matrix));
     estimatedLedMa = (outputSum * lamp::kChannelMa + 254) / 255;
+    ++framesShown;
 }
 
 void reportFrame(const lamp::Frame& frame, const WebStatus& state) {
