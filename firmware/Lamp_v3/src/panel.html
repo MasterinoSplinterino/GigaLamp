@@ -3,196 +3,352 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5efe5">
-<title>Lamp v3 — Пульт</title>
+<meta name="theme-color" content="#07090e">
+<title>GigaLamp — Пульт</title>
 <style>
 :root {
-  color-scheme: light;
-  --paper: #f5efe5;
-  --ink: #241a37;
-  --quiet: #665b70;
-  --line: #c9becd;
-  --soft: #e5dcf2;
-  --purple: #502681;
-  --white: #fffaf3;
-  font: 16px/1.45 system-ui, sans-serif;
+  color-scheme: dark;
+  --bg: #07090e;
+  --surface: #0d121c;
+  --line: #233047;
+  --text: #f4f7fb;
+  --muted: #9baac1;
+  --blue: #1b68ff;
+  --light: #83b5ff;
+  --mono: "SF Mono", Menlo, Consolas, monospace;
+  font: 15px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  accent-color: var(--blue);
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); }
-main { max-width: 930px; margin: auto; padding: 28px clamp(16px, 5vw, 42px) 36px; }
-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 19px; }
-h1 { margin: 0; font-size: clamp(2.2rem, 6vw, 3.9rem); line-height: 1; letter-spacing: -.08em; }
-h2 { font-size: 1.12rem; margin: 0 0 10px; }
-p { margin: 0; }
-.status { color: var(--quiet); font-size: .85rem; display: inline-flex; gap: 7px; align-items: center; padding-top: 6px; white-space: nowrap; }
-.status::before { content: ""; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
-.status[data-online="true"]::before { color: #397755; background: currentColor; }
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr); gap: 24px; align-items: start; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(#3b82f609 1px, transparent 1px) 0 0 / 20px 20px,
+              linear-gradient(90deg, #3b82f609 1px, transparent 1px) 0 0 / 20px 20px,
+              radial-gradient(ellipse 70% 540px at 50% 0%, #1b68ff29, transparent 75%);
+}
+main { max-width: 1040px; margin: auto; padding: 26px 24px 56px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 21px; letter-spacing: -.045em; }
+h2 { font-size: 17px; letter-spacing: -.025em; font-weight: 600; }
+small, .muted, output { color: var(--muted); font-size: 13px; }
+a { color: var(--light); text-decoration: none; }
+a:hover { text-decoration: underline; }
+input, select, button { font: inherit; color: inherit; min-width: 0; }
+input, select { margin: 0; }
+button, select, input[type=range], input[type=checkbox] { cursor: pointer; }
+button, select, input[type=text], .number {
+  border: 1px solid var(--line); background: #131c2b; border-radius: 10px;
+  min-height: 40px; padding: 8px 13px; font-size: 14px; font-weight: 500;
+}
+button, .inline, .number, .status { display: inline-flex; align-items: center; gap: 8px; }
+button { justify-content: center; }
+button:hover:enabled { border-color: #46628d; background: #192840; }
+button[aria-pressed=true], button[aria-pressed=true]:hover:enabled { color: white; background: #112c5d; border-color: #438aff; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--blue); border-color: var(--blue); color: white; font-weight: 600; }
+button.primary:hover:enabled { background: #245ced; }
+button.plain { background: transparent; border-color: transparent; color: var(--light); }
+button.danger, .error { color: #ff9b9b; }
+:focus-visible, .number:focus-within, .custom-swatch:focus-within { outline: 2px solid #9cc5ff; outline-offset: 3px; }
+svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.row, header, .scene, .fleet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+header { margin-bottom: 24px; }
+.brand { gap: 11px; }
+.brand svg { width: 30px; height: 30px; color: #66a4ff; filter: drop-shadow(0 0 9px #1b68ff88); }
+.status, #jump { font-size: 13px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line); background: #0d121ccc; }
+#jump { background: #1b68ff1c; border-color: #3b82f659; color: #c6ddff; }
+.status::before, .lamp-name::before { content: ""; flex: none; width: 7px; height: 7px; background: #65748c; border-radius: 50%; }
+[data-online=true]::before { background: #4de1ac; box-shadow: 0 0 9px #4de1ac66; }
+.status[data-online=false]::before { background: #ff9361; }
+.deck, dialog { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 20px 56px #0004; }
+.grid { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1.95fr); padding: 24px; gap: 32px; }
 .lamp {
-  min-width: 0; background: #231637; color: var(--white); border-radius: 32px 32px 10px 10px;
-  padding: clamp(18px, 4vw, 28px); display: grid; gap: 14px; align-content: space-between;
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+  padding: 16px; border-radius: 14px; background: #06090f; border: 1px solid #1b2536;
 }
-.lamp-visual { display: flex; justify-content: center; align-items: center; min-height: 195px; }
-canvas { width: min(85%, 205px); max-height: 225px; height: auto; image-rendering: pixelated; }
-.scene { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; border-top: 1px solid #6c567d; padding-top: 13px; }
-.scene p { color: #d7c6e7; font-size: .8rem; }
-#effect { font-size: 1.16rem; font-weight: 720; }
-#count { font: 690 1.8rem/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.controls { display: grid; gap: 12px; }
-.timer { background: var(--soft); border-radius: 12px; padding: 16px; }
-.timer form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: end; gap: 9px; }
-label { display: grid; gap: 4px; color: var(--quiet); font-size: .78rem; font-weight: 600; }
-input, button { font: inherit; min-height: 47px; border-radius: 7px; }
-input { width: 100%; padding: 8px 10px; color: var(--ink); background: var(--white); border: 1px solid #a798ae; }
-button { cursor: pointer; border: 1px solid var(--line); background: var(--white); color: var(--ink); padding: 8px 9px; font-size: .91rem; font-weight: 650; }
-button:hover { border-color: var(--purple); }
-button[aria-pressed="true"] { border-color: var(--purple); background: var(--soft); box-shadow: inset 0 0 0 1px var(--purple); }
-:focus-visible { outline: 3px solid #7851b5; outline-offset: 3px; }
-.run { background: var(--purple); color: white; border-color: var(--purple); }
-.run:hover { background: #3c1b65; }
-.scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.scenes button:first-child { background: #f9ddb6; border-color: #b98d55; }
-.scenes button:first-child[aria-pressed="true"] { border-color: var(--purple); }
-.brightness { border-top: 1px solid var(--line); padding-top: 11px; }
-.palette-box { border-top: 1px solid var(--line); padding-top: 11px; display: grid; gap: 8px; }
-.palette-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.palette-head h2 { margin: 0; }
-#palette-name { color: var(--quiet); font-size: .82rem; }
-.swatches { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-.swatch { min-height: 36px; width: 36px; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
-.swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--purple); }
-.custom-swatch { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; font-weight: 600; color: var(--ink); padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); cursor: pointer; min-height: 36px; }
-.custom-swatch[data-active="true"] { border-color: var(--purple); background: var(--soft); }
-.custom-swatch input { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
-.brightness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.brightness h2 { margin: 0; }
-#brightness-value { color: var(--quiet); font-variant-numeric: tabular-nums; }
-#brightness { width:82px; min-height:36px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:var(--white); }
-.settings { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 11px; }
-.settings h2 { margin: 0; }
-.settings[hidden] { display: none; }
-.sizes { display: flex; gap: 6px; }
-.sizes button { min-width: 64px; }
-#notice { min-height: 1.4em; color: #8d3225; font-size: .88rem; }
-#onboarding { color: var(--quiet); font-size: .88rem; }
-#onboarding[data-stage="error"] { color: #8d3225; }
-@media (max-width: 670px) {
-  main { padding-top: 17px; }
-  header { margin-bottom: 12px; }
-  .grid { grid-template-columns: 1fr; gap: 12px; }
-  .lamp { grid-template-columns: 92px minmax(0,1fr); align-items: center; padding: 10px 15px; border-radius: 15px 15px 8px 8px; gap: 14px; }
-  .lamp-visual { min-height: 77px; }
-  canvas { width: 100%; }
-  .scene { border-top: 0; border-left: 1px solid #6c567d; padding: 0 0 0 13px; flex-wrap: wrap; align-content: center; row-gap: 5px; }
-  .controls { gap: 9px; }
-  .timer { padding: 12px; }
+canvas { display: block; width: min(100%, 244px); margin: auto; height: auto; }
+.scene { border-top: 1px solid #1b2536; padding-top: 13px; }
+.scene p { font-size: 12px; color: var(--muted); }
+#effect { font-size: 18px; font-weight: 600; letter-spacing: -.025em; }
+#count { display: block; font: 600 22px var(--mono); color: var(--light); }
+.power { width: 44px; height: 44px; padding: 0; border-radius: 50%; flex: none; color: #ffacac; }
+.power svg { width: 21px; height: 21px; }
+.controls { min-width: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 18px; }
+#open-bank { padding: 6px 10px; min-height: 34px; font-size: 13px; color: var(--light); }
+.scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.scenes button { justify-content: flex-start; min-height: 52px; gap: 11px; text-align: left; }
+.scenes svg { width: 21px; height: 21px; color: var(--light); }
+.scenes [aria-pressed=true] svg { color: white; }
+.palette-box, .brightness { padding-top: 17px; border-top: 1px solid var(--line); }
+.swatches { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 14px; }
+.swatch, .custom-swatch { width: clamp(28px, 4vw, 38px); aspect-ratio: 1; padding: 0; min-height: 0; border-radius: 50%; border: 1px solid #ffffff24; }
+.swatch[aria-pressed=true], .custom-swatch[data-active=true] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px white; }
+.swatch:hover { filter: brightness(1.22); }
+.custom-swatch { position: relative; display: grid; place-items: center; background: #1a2538; }
+#custom-color { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.brightness { gap: 18px; }
+#level { flex: 1; width: 0; height: 36px; appearance: none; background: transparent; }
+#level::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--blue) var(--fill), #2b374c var(--fill)); }
+#level::-webkit-slider-thumb { appearance: none; margin-top: -6px; width: 17px; height: 17px; border-radius: 50%; background: white; box-shadow: 0 1px 5px #0008; }
+#level::-moz-range-track { height: 5px; border-radius: 5px; background: #2b374c; }
+#level::-moz-range-progress { height: 5px; border-radius: 5px; background: var(--blue); }
+.number { gap: 3px; padding: 4px 10px; color: var(--muted); background: #090e17; font-variant-numeric: tabular-nums; }
+input[type=number] { appearance: textfield; width: 3ch; color: white; background: transparent; border: none; padding: 0; outline: none; text-align: right; font-size: 16px; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
+.timer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 24px; border-top: 1px solid var(--line); }
+.timer h2 { margin-right: auto; }
+.timer h2 svg { color: var(--light); width: 22px; height: 22px; }
+#minutes { width: 5ch; }
+#timer { display: flex; gap: 8px; }
+#timer .primary { min-width: 136px; }
+#countdown { color: #c4dbff; }
+.settings { margin-top: 16px; }
+#notice:not(:empty) { position: sticky; top: 8px; z-index: 2; padding: 12px 16px; background: #3a1c28; border-radius: 10px; margin: 12px 0; }
+#onboarding { margin: 12px 0; color: var(--light); }
+#onboarding[data-stage=error] { color: #ffacac; }
+.fleet { margin-top: 32px; scroll-margin-top: 16px; }
+.fleet-head { margin-bottom: 12px; flex-wrap: wrap; }
+.fleet-head h2 { font-size: 20px; }
+#fleet-list { background: #0b1019; border: 1px solid var(--line); border-radius: 16px; padding: 0 18px; }
+#fleet-list > p { padding: 18px 0; }
+.lamp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 28px; padding: 13px 0; }
+.lamp-row + .lamp-row, .bank-row + .bank-row { border-top: 1px solid #1a2434; }
+.lamp-name { display: flex; align-items: center; gap: 9px; font-weight: 550; overflow-wrap: anywhere; }
+.lamp-sub { font-size: 12px; color: var(--muted); padding-left: 16px; margin-top: 3px; overflow-wrap: anywhere; }
+.lamp-row .number, .lamp-row button { min-height: 36px; }
+.common { width: 82px; color: var(--light); font-size: 13px; }
+.common:disabled { opacity: 1; color: var(--muted); border-color: transparent; background: none; }
+.find { min-width: 77px; }
+.icon { padding: 8px; width: 40px; }
+.panel-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 22px; font-size: 13px; }
+dialog { color: var(--text); width: min(92vw, 500px); max-height: 88dvh; padding: 20px; }
+dialog::backdrop { background: #02050bcc; }
+body:has(dialog[open]) { overflow: hidden; }
+#catalog { margin-top: 12px; }
+.bank-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 7px 0; }
+.bank-row button { display: block; text-align: left; }
+.bank-row small { display: block; font-weight: 400; margin-top: 3px; }
+.bank-row label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.bank-row label, #editor label { color: var(--muted); font-size: 13px; }
+input[type=checkbox] { width: 18px; height: 18px; }
+#editor { display: grid; gap: 16px; }
+#editor label:not(.inline) { display: grid; gap: 6px; min-width: 0; flex: 1; }
+#editor input, select { font-size: 16px; }
+#editor .number input { width: 100%; text-align: left; }
+#editor .row:last-child { justify-content: flex-end; }
+#remove { margin-right: auto; }
+@media (max-width: 1000px) {
+  .grid { padding: 18px; gap: 20px; }
+  .scenes button { padding: 8px; gap: 7px; font-size: 13px; }
+  .timer { padding: 16px 18px; display: grid; grid-template-columns: 1fr auto; }
+  #countdown { grid-column: 2; grid-row: 1; justify-self: end; }
+  #timer { justify-self: end; }
 }
-</style>
-<style>
-.panel-links { display:flex; flex-wrap:wrap; gap:1rem; margin-bottom:1rem; }
-.panel-links:empty, .panel-links[hidden], [hidden] { display:none !important; }
-.panel-links a, #pair, summary { color:var(--purple); font-weight:650; }
-.bank { border-block:1px solid var(--line); padding-block:8px; }
-.bank summary { padding:7px 0; cursor:pointer; }
-.bank-row { display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; gap:10px; padding:6px 0; }
-.bank-row button { text-align:left; }
-.bank-row label { display:flex; align-items:center; gap:6px; cursor:pointer; }
-.bank-row input { width:18px; height:18px; min-height:0; accent-color:var(--purple); }
-.bank-row small { display:block; font-size:.75rem; color:var(--quiet); font-weight:400; }
-.presets { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-.presets button { min-height:34px; padding:4px 10px; font-size:.82rem; font-weight:600; flex:1 1 auto; }
-.fleet { border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; }
-#fleet-list { display:grid; gap:6px; }
-.fleet-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
-.fleet-head h2 { margin:0; }
-.lan-url { font-size:.8rem; color:var(--quiet); word-break:break-all; }
-.lamp-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--white); }
-.lamp-slot { min-width:28px; height:28px; border-radius:7px; background:var(--soft); color:var(--purple); font-weight:750; font-size:.82rem; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
-.lamp-meta { min-width:0; }
-.lamp-name { font-weight:650; font-size:.9rem; display:flex; align-items:center; gap:6px; }
-.dot { width:8px; height:8px; border-radius:50%; background:#a798ae; flex:none; }
-.dot.on { background:#397755; }
-.lamp-sub { font-size:.75rem; color:var(--quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lamp-brightness { display:flex; align-items:center; gap:6px; margin-top:5px; }
-.lamp-brightness input { width:64px; min-height:30px; padding:3px 5px; border:1px solid var(--line); border-radius:6px; background:var(--white); }
-.lamp-brightness output { min-width:34px; color:var(--quiet); font-size:.75rem; font-variant-numeric:tabular-nums; }
-.lamp-brightness button { min-height:26px; padding:2px 7px; font-size:.72rem; }
-.lamp-actions { grid-column:1 / -1; display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
-.lamp-actions button { min-height:34px; padding:4px 9px; font-size:.8rem; }
-.lamp-actions button.finding { background:var(--purple); color:#fff; border-color:var(--purple); }
-button:disabled { opacity:.55; cursor:default; }
+@media (max-width: 780px) {
+  main { padding: 16px 14px 40px; }
+  header { margin-bottom: 16px; }
+  .grid { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 14px; }
+  .lamp { flex-direction: row; align-items: center; padding: 10px 14px; gap: 16px; }
+  canvas { width: 105px; margin: 0; }
+  .scene { flex: 1; border: none; padding: 0; }
+  .controls { gap: 14px; }
+  .brightness, .palette-box { padding-top: 12px; }
+}
+@media (max-width: 660px) {
+  .timer { padding: 14px; }
+  .presets, #timer { grid-column: 1/-1; justify-self: stretch; }
+  .presets button, #timer button { flex: 1; padding: 8px 4px; }
+  .lamp-row { gap: 10px; }
+}
+@media (max-width: 590px) {
+  h1 { font-size: 18px; }
+  h2 { font-size: 16px; }
+  .brand { gap: 6px; }
+  .brand svg { width: 24px; }
+  .status, #jump { font-size: 12px; padding: 6px 8px; }
+  .scenes button { flex-direction: column; gap: 6px; text-align: center; line-height: 1.2; padding: 10px 2px; }
+  .lamp-row { grid-template-columns: 1fr auto; }
+  .lamp-meta { grid-column: 1/-1; }
+  #fleet-list { padding: 0 12px; }
+  .lamp-actions, .lamp-brightness { gap: 5px; }
+  .brightness { gap: 10px; }
+  .common, .find { padding: 6px; min-width: 0; width: auto; }
+  .swatch, .custom-swatch { width: min(8vw, 36px); }
+  #open-bank, #countdown { font-size: 13px; padding: 6px 9px; }
+  .bank-row label { flex-direction: column; gap: 4px; font-size: 11px; }
+}
+@media (max-width: 390px) {
+  main { padding-inline: 9px; }
+  .grid, .timer { padding: 11px; }
+  .lamp { gap: 10px; padding: 10px; }
+  canvas { width: 77px; }
+  #effect { font-size: 15px; }
+  .power { width: 38px; height: 38px; }
+  .swatches { gap: 4px; }
+  .swatch, .custom-swatch { width: 7.6vw; }
+  .timer h2 svg { display: none; }
+  .timer { gap: 8px; }
+  .number { padding-inline: 7px; }
+  .inline { gap: 5px; }
+}
+@media (max-width: 355px) {
+  .brand svg { display: none; }
+  .swatch[aria-pressed=true], .custom-swatch[data-active=true] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px white; }
+}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Lamp v3</h1>
-    <p class="status" id="status" role="status">Подключение…</p>
+    <h1 class="inline brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true" stroke-width="4">
+        <path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M5 19h.1M12 19h.1M19 19h.1M19 12h.1M12 12h.1" stroke-width="4"/>
+      </svg>GigaLamp
+    </h1>
+    <div class="inline">
+      <p class="status" id="status" role="status">Подключение…</p>
+      <a href="#fleet" id="jump" hidden></a>
+    </div>
   </header>
-  <nav class="panel-links" id="panel-links" aria-label="Режим управления" hidden><a href="/preview/">Просмотр на Mac</a><a id="transport-link" href="/usb/">Проверить лампу по USB</a><a id="sim-link" href="http://127.0.0.1:8767/" target="_blank" rel="noopener">Симуляция 10 ламп</a></nav>
-  <div class="grid">
-    <section class="lamp" aria-label="Текущая сцена">
-      <div class="lamp-visual"><canvas id="pixels" width="100" height="100" aria-hidden="true"></canvas></div>
-      <div class="scene">
-        <div><p>На лампе</p><div id="effect">—</div></div>
-        <div id="count" aria-label="Остаток времени" hidden></div>
-      </div>
-    </section>
-    <section class="controls" aria-label="Управление лампой">
-      <div class="timer">
-        <h2>Голубой огонь</h2>
-        <form id="timer">
-          <label>Длительность, минуты<input id="minutes" type="number" inputmode="decimal" min="0.02" max="1440" step="any" value="5" required></label>
-          <button type="submit" class="run">Запустить</button>
-        </form>
-        <div class="presets" aria-label="Быстрый таймер">
-          <button type="button" data-timer="60">1 мин</button>
-          <button type="button" data-timer="180">3 мин</button>
-          <button type="button" data-timer="300">5 мин</button>
-          <button type="button" data-timer="600">10 мин</button>
+  <p id="notice" class="error" role="status"></p>
+  <div class="deck">
+    <div class="grid">
+      <section class="lamp" aria-label="Текущая сцена">
+        <canvas id="pixels" width="512" height="512" aria-hidden="true"></canvas>
+        <div class="scene">
+          <div>
+            <p>Предпросмотр</p>
+            <div id="effect">—</div>
+            <span id="count" aria-label="Остаток времени" hidden></span>
+          </div>
+          <button class="power" data-command="off" title="Погасить" aria-label="Погасить">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6 5.5a9 9 0 1 0 12 0"/></svg>
+          </button>
         </div>
-      </div>
-      <div class="scenes">
-        <button data-command="interlude" aria-pressed="false">Перебивка</button>
-        <button data-command="siren" aria-pressed="false">Сирена</button>
-        <button data-command="pulse" aria-pressed="false">Пульсация</button>
-        <button data-command="countdown" aria-pressed="false">Таймер 20 с</button>
-        <button data-command="gradient" aria-pressed="false">Градиент</button>
-        <button data-command="perlin" aria-pressed="false">Шум Перлина</button>
-        <button data-command="color" aria-pressed="false">Смена цвета</button>
-        <button data-command="off" aria-pressed="false">Погасить</button>
-      </div>
-      <details class="bank">
-        <summary>Банк анимаций</summary>
-        <div id="catalog"></div>
-      </details>
-      <div class="palette-box">
-        <div class="palette-head"><h2>Цвет анимаций</h2><output id="palette-name">Синий</output></div>
-        <div class="swatches" id="swatches">
-          <label class="custom-swatch" id="custom-wrap" title="Выбрать любой цвет"><input type="color" id="custom-color" value="#0072ff"><span>Свой</span></label>
-        </div>
-      </div>
-      <div class="brightness">
-        <div class="brightness-heading"><h2>Яркость</h2><output id="brightness-value" for="brightness">25%</output></div>
-        <input id="brightness" type="number" min="1" max="100" step="1" value="25" aria-label="Яркость матрицы в процентах">
-      </div>
-      <div class="settings">
-        <h2>Матрица</h2>
-        <div class="sizes">
-          <button data-command="matrix 8x8" data-size="8" aria-pressed="false">8×8</button>
-          <button data-command="matrix 16x16" data-size="16" aria-pressed="false">16×16</button>
-        </div>
-      </div>
-      <p id="notice" role="status"></p>
-      <p id="onboarding" role="status" hidden></p>
-      <section class="fleet" id="fleet" aria-label="Подключённые лампы" hidden>
-        <div class="fleet-head"><h2 id="fleet-title">Лампы</h2><span class="lan-url" id="lan-url"></span></div>
-        <div id="fleet-list"></div>
       </section>
-      <a id="pair" href="/setup" hidden>Добавить лампу по USB</a>
-    </section>
+      <section class="controls" aria-label="Управление">
+        <div>
+          <div class="row">
+            <h2>Сцены</h2>
+            <button id="open-bank" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+              Банк анимаций
+            </button>
+          </div>
+          <div class="scenes">
+            <button data-command="gradient"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M7.5 5v14M12 5v14M16.5 5v14M21 5v14" stroke-width="2.6"/><path d="M3 4v16M7.5 4v16M12 4v16M16.5 4v16" stroke="#131c2b" opacity=".5" stroke-dasharray="1 3"/></svg>Градиент</button>
+            <button data-command="perlin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7q5-5 10-1t10-1M2 13q5-5 10-1t10-1M2 19q5-5 10-1t10-1"/></svg>Шум Перлина</button>
+            <button data-command="pulse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Пульсация</button>
+            <button data-command="color"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="5.5"/><circle cx="8" cy="15.5" r="5.5"/><circle cx="16" cy="15.5" r="5.5"/></svg>Смена цвета</button>
+            <button data-command="interlude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 2-11 12h8l-1 8 11-12h-8z"/></svg>Перебивка</button>
+            <button data-command="siren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18v-5a7 7 0 0 1 14 0v5M3 19h18M12 1v2M3 4l2 2m16-2-2 2M9 13q0-2 2-3"/></svg>Сирена</button>
+          </div>
+        </div>
+        <div class="palette-box">
+          <div class="row"><h2>Цвет</h2><output id="palette-name">Синий</output></div>
+          <div class="swatches" id="swatches">
+            <label class="custom-swatch" id="custom-wrap" title="Свой цвет">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <input type="color" id="custom-color" value="#0072ff" aria-label="Свой цвет">
+            </label>
+          </div>
+        </div>
+        <div class="row brightness">
+          <h2><label for="level">Яркость</label></h2>
+          <input id="level" type="range" min="1" max="100" value="25">
+          <label class="number"><input id="brightness" type="number" min="1" max="100" required value="25" inputmode="numeric" aria-label="Общая яркость в процентах">%</label>
+        </div>
+      </section>
+    </div>
+    <div class="timer">
+      <h2 class="inline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c0 6-7 7-7 13a7 7 0 0 0 14 0c0-3-1-6-3-8v4c-1-4-2-7-4-9Z"/><path d="M12 13c0 2-3 3-3 6a3 3 0 0 0 6 0c0-2-1-4-3-6Z"/></svg>Голубой огонь</h2>
+      <div class="inline presets" aria-label="Быстрый запуск таймера">
+        <button data-timer="60">1 мин</button>
+        <button data-timer="180">3 мин</button>
+        <button data-timer="300">5 мин</button>
+        <button data-timer="600">10 мин</button>
+      </div>
+      <form id="timer">
+        <label class="number"><input id="minutes" type="number" inputmode="decimal" min="0.02" max="1440" step="any" value="5" required aria-label="Длительность в минутах">мин</label>
+        <button type="submit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8z" fill="currentColor"/></svg>Запустить</button>
+      </form>
+      <button id="countdown" data-command="countdown" title="Через 20 секунд начнётся перебивка"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v4M18 8l2-2M12 10v4l3 2"/></svg>Отсчёт 20 с</button>
+    </div>
   </div>
+  <div class="row settings" hidden>
+    <h2>Матрица</h2>
+    <div class="inline">
+      <button data-command="matrix 8x8" data-size="8">8×8</button>
+      <button data-command="matrix 16x16" data-size="16">16×16</button>
+    </div>
+  </div>
+  <p id="onboarding" role="status" hidden></p>
+  <section class="fleet" id="fleet" aria-label="Подключённые лампы" hidden>
+    <div class="fleet-head">
+      <h2>Лампы</h2><span class="muted" id="fleet-title"></span>
+    </div>
+    <div id="fleet-list"></div>
+  </section>
+  <nav class="panel-links" id="panel-links" aria-label="Режим управления" hidden>
+    <a id="pair" href="/setup" hidden>Добавить по USB</a>
+    <a href="/preview/">Просмотр на Mac</a>
+    <a id="transport-link" href="/usb/">Проверить по USB</a>
+    <a href="http://127.0.0.1:8767/" target="_blank" rel="noopener">Симуляция 10 ламп</a>
+    <span class="muted" id="lan-url"></span>
+  </nav>
 </main>
+<dialog id="bank" aria-labelledby="bank-title">
+  <div class="row">
+    <h2 id="bank-title">Банк анимаций</h2>
+    <button class="icon" aria-label="Закрыть" onclick="this.closest('dialog').close()">✕</button>
+  </div>
+  <div id="catalog"></div>
+</dialog>
+<dialog id="options" aria-labelledby="options-title">
+  <form id="editor">
+    <div class="row">
+      <h2 id="options-title">Настройки лампы</h2>
+      <button type="button" class="icon" aria-label="Закрыть" onclick="this.closest('dialog').close()">✕</button>
+    </div>
+    <p id="identity" class="muted"></p>
+    <label>Название<input name="lampName" type="text" maxlength="32" required pattern=".*\S.*"></label>
+    <div class="row">
+      <label>Позиция в зале<span class="number"><input name="slot" type="number" min="1" max="10" inputmode="numeric" required></span></label>
+      <label>Матрица<select name="matrix"><option value="8">8×8</option><option value="16">16×16</option></select></label>
+    </div>
+    <div class="row">
+      <label>Поворот<select name="rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+      <label class="inline"><input name="mirror" type="checkbox">Отразить</label>
+    </div>
+    <p class="error" role="status" id="editor-error" hidden></p>
+    <div class="row">
+      <button type="button" class="plain danger" id="remove">Удалить</button>
+      <button type="submit" class="primary">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+<template id="lamp-template">
+  <div class="lamp-row">
+    <div class="lamp-meta">
+      <div class="lamp-name"></div>
+      <div class="lamp-sub"></div>
+    </div>
+    <div class="inline lamp-brightness">
+      <label class="number"><input type="number" min="1" max="100" inputmode="numeric" required>%</label>
+      <button class="common" title="Вернуть общую яркость">Общая</button>
+    </div>
+    <div class="inline lamp-actions">
+      <button class="find">Найти</button>
+      <button class="icon edit" title="Настройки лампы">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+      </button>
+    </div>
+  </div>
+</template>
 <script>
 const names = {timer:"Голубой огонь", countdown:"Таймер 20 секунд", interlude:"Перебивка", siren:"Красно-синяя сирена", pulse:"Пульсация", sparkler:"Бенгальский огонь", perlin:"Шум Перлина", gradient:"Градиент", color:"Смена цвета", off:"Погашена"};
 const catalog = [
@@ -223,7 +379,13 @@ const status = document.querySelector("#status");
 const notice = document.querySelector("#notice");
 const effectLabel = document.querySelector("#effect");
 const brightness = document.querySelector("#brightness");
-const brightnessValue = document.querySelector("#brightness-value");
+const level = document.querySelector("#level");
+function paintLevel() {
+  level.style.setProperty("--fill", (level.value - 1) / 99 * 100 + "%");
+  level.setAttribute("aria-valuetext", level.value + "%");
+}
+const bank = document.querySelector("#bank");
+document.querySelector("#open-bank").onclick = () => bank.showModal();
 function brightnessPercent(value) {
   return Math.max(1, Math.min(100, Math.round(value / 255 * 100)));
 }
@@ -312,39 +474,59 @@ function hexToHue(hex) {
 const buttons = [...document.querySelectorAll("[data-command]")];
 let current;
 let generation = 0;
-let pending = false;
+let pending = 0;
 let polling = false;
 let painted = "";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
+function drawPixel(x, y, side, color) {
+  const step = pixels.width / side;
+  drawing.fillStyle = color;
+  drawing.beginPath();
+  drawing.arc((x + .5) * step, (y + .5) * step, step * .34, 0, Math.PI * 2);
+  drawing.fill();
+}
+
+// The Wi-Fi API reports a scene, not its frames. Only USB supplies actual pixels.
 function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0) {
-  const key = effect + side + ":" + fireHue + ":" + palette + ":" + progress;
+  const phase = reducedMotion.matches || effect === "off" ? 0 : Math.floor(performance.now() / 100) * Math.PI / 40;
+  const key = [effect, side, fireHue, palette, progress, phase].join(":");
   if (painted === key) return;
   painted = key;
   const preset = paletteInfo.find(p => p[0] === palette);
   const baseHue = palette?.startsWith("#") ? hexToHue(palette) : (preset ? preset[3] : 212);
   const height = progress * side;
-  drawing.clearRect(0, 0, 100, 100);
+  const drift = Math.sin(phase);
+  const beat = Math.floor(phase * 2.5);
+  const fixed = ["siren", "timer", "sparkler", "countdown"].includes(effect);
+  const saturation = !fixed && /^#(..)\1\1$/i.test(palette) ? 0 : 94;
+  drawing.clearRect(0, 0, pixels.width, pixels.height);
   for (let y = 0; y < side; y++) {
     const coverage = effect === "countdown" ? Math.max(0, Math.min(1, height - y)) : 1;
     for (let x = 0; x < side; x++) {
       const u = x / side;
       const v = y / (effect === "countdown" ? Math.max(1, height) : side);
-      const wave = Math.sin(u * 15 + v * 8) * 0.5 + 0.5;
+      const wave = Math.sin(u * 15 + v * 8 + phase * 2) * .5 + .5;
+      const noise = Math.sin(u * 9 + v * 6 + phase) + Math.cos(v * 11 - u * 3 + drift * 2);
+      let light = 34 + 40 * wave;
+      if (effect === "perlin") light = Math.min(85, 33 + 32 * noise);
+      if (effect === "pulse") light = 40 + 30 * drift;
+      if (effect === "color") light = 52 + drift * 18;
       const lit = {
         timer: v + wave * 0.25 > 0.54,
-        interlude: Math.abs(u - v * .26 - .30) < .20,
-        siren: Math.abs(u - .58) < .22,
-        perlin: (Math.sin(u * 10 + v * 9) + Math.cos(v * 11 - u * 3)) > -.3,
+        interlude: Math.abs(u - v * .26 - .30 - drift * .28) < .20,
+        siren: Math.abs(u - .5 - drift * .3) < .22,
+        perlin: light > 6,
         gradient: true,
-        comets: Math.abs(v - .25) < .15 && u < .6 || Math.abs(v - .7) < .15 && u > .5,
-        rain: (x * 31 + y * 17) % 70 < 23,
-        helix: Math.cos(4 * Math.PI * (u - v)) > .2,
-        confetti: ((x * 37 + y * 53) % 19) < 3,
-        particles: ((x * 13 + y * 29) % 23) < 2,
-        vortex: Math.abs(Math.sin((u + v * .45) * Math.PI * 2)) < .32,
-        lava: (Math.sin(u * 9 + v * 6) + Math.cos(v * 8 - u * 4)) > -.15,
+        comets: Math.abs(v - .25) < .15 && u < .6 + .3 * drift || Math.abs(v - .7) < .15 && u > .5 - .3 * drift,
+        rain: (x * 31 + (y - beat % 70) * 17 + 1400) % 70 < 23,
+        helix: Math.cos(4 * Math.PI * (u - v) + phase) > .2,
+        confetti: ((x * 37 + y * 53 + beat) % 19) < 3,
+        particles: ((x * 13 + y * 29 + beat) % 23) < 2,
+        vortex: Math.abs(Math.sin((u + v * .45) * Math.PI * 2 + phase)) < .32,
+        lava: noise > -.15,
         pulse: true,
-        sparkler: y >= side - 2 || (x * 7 + y * 11) % 13 < 2,
+        sparkler: y < 2 || (x * 7 + y * 11) % 13 < 2,
         countdown: v - wave * .25 < .17 || (x * 7 + y * 11 + x * y * 3) % 17 < 2,
         color: true
       }[effect];
@@ -353,26 +535,34 @@ function drawMatrix(effect, side, fireHue = 211, palette = "blue", progress = 0)
       else if (effect === "sparkler" || effect === "countdown") hue = 43;
       else if (effect === "siren") hue = x >= side / 2 ? 220 : 354;
       else if (baseHue === null) {
-        hue = {interlude:34, perlin:166 + wave * 55, gradient:270 + v * 125, color:285, pulse:212,
+        hue = {interlude:34, perlin:166 + wave * 55, gradient:270 + v * 125, color:phase * 180 / Math.PI, pulse:212,
                comets:v < .5 ? 185 : 25, rain:154, helix:265 + v * 120,
                confetti:(x * 47 + y * 83) % 360, particles:(x * 61 + y * 31) % 360,
                vortex:195 + wave * 95, lava:10 + wave * 35}[effect];
       } else {
         hue = (baseHue + (v - .5) * 28 + (wave - .5) * 24 + 360) % 360;
       }
-      drawing.fillStyle = lit && coverage > 0 ? "hsl(" + hue + " 88% " + ((44 + 30 * wave) * coverage) + "%)" : "#392550";
-      const step = 100 / side;
-      drawing.fillRect(Math.round(x * step) + 1, Math.round(y * step) + 1, Math.round(step) - 2, Math.round(step) - 2);
+      const color = lit && coverage > 0 ? "hsl(" + hue + " " + saturation + "% " + light * coverage + "%)" : "#151e2c";
+      drawPixel(x, y, side, color);
     }
+  }
+  if (effect !== "off" && "filter" in drawing) {
+    drawing.save();
+    drawing.filter = "blur(11px)";
+    drawing.globalCompositeOperation = "lighter";
+    drawing.globalAlpha = .45;
+    drawing.drawImage(pixels, 0, 0);
+    drawing.restore();
   }
 }
 
 function updateClock() {
-  if (!current) return;
+  if (!current || document.hidden) return;
   const remainingMs = Math.max(0, current.deadline - performance.now());
   const seconds = Math.ceil(remainingMs / 1000);
   count.hidden = !current.remainingMs;
-  count.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  const time = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  if (!count.hidden && count.textContent !== time) count.textContent = time;
   if (!usb) {
     const ease = n => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
     const fireHue = (212 + 148 * ease((38 - seconds) / 8)) % 360;
@@ -384,22 +574,19 @@ function updateClock() {
 function setState(state) {
   current = {...state, deadline: performance.now() + state.remainingMs};
   status.dataset.online = "true";
-  status.textContent = usb ? "На связи по USB" : state.hub ? (state.online ? "Лампы " + state.applied + "/" + state.online : "Ламп нет") : "На связи";
+  status.textContent = usb ? "USB на связи" : state.hub ? "Хаб на связи" : "На связи";
   document.querySelector("#panel-links").hidden = !(usb || (state.hub && local));
   if (usb) {
     const side = state.matrix;
-    const step = 100 / side;
-    drawing.clearRect(0, 0, 100, 100);
+    drawing.clearRect(0, 0, pixels.width, pixels.height);
     for (let i = 0; i < side * side; i++) {
-      drawing.fillStyle = "#" + state.pixels.slice(i * 6, i * 6 + 6);
-      drawing.fillRect(Math.floor(i % side * step), Math.floor((side - 1 - Math.floor(i / side)) * step),
-                       Math.ceil(step) - 1, Math.ceil(step) - 1);
+      drawPixel(i % side, side - 1 - Math.floor(i / side), side, "#" + state.pixels.slice(i * 6, i * 6 + 6));
     }
   }
   document.querySelector(".settings").hidden = !!state.hub;
-  document.querySelector("#pair").hidden = !(state.hub && ["localhost", "127.0.0.1"].includes(location.hostname));
+  document.querySelector("#pair").hidden = !(state.hub && local);
   const onboarding = document.querySelector("#onboarding");
-  onboarding.hidden = !state.hub || !state.onboarding;
+  onboarding.hidden = !state.hub || !state.onboarding || Date.now() - state.onboarding.updatedAt > 240_000;
   onboarding.textContent = state.onboarding?.message || "";
   onboarding.dataset.stage = state.onboarding?.stage || "";
   renderFleet(state);
@@ -410,8 +597,11 @@ function setState(state) {
   for (const btn of swatchButtons) btn.setAttribute("aria-pressed", btn.dataset.palette === pal ? "true" : "false");
   customWrap.dataset.active = pal.startsWith("#") ? "true" : "false";
   if (pal.startsWith("#") && document.activeElement !== customColor) customColor.value = pal;
-  if (document.activeElement !== brightness) brightness.value = brightnessPercent(state.brightness ?? 64);
-  brightnessValue.value = brightness.value + "%";
+  customWrap.style.background = pal.startsWith("#") ? pal : "";
+  if (document.activeElement !== brightness && !level.matches(":active")) {
+    level.value = brightness.value = brightnessPercent(state.brightness ?? 64);
+    paintLevel();
+  }
   for (const button of buttons) {
     button.setAttribute("aria-pressed", button.dataset.size ? Number(button.dataset.size) === state.matrix : button.dataset.command === state.effect);
   }
@@ -421,13 +611,19 @@ function setState(state) {
 function markOffline(message) {
   status.dataset.online = "false";
   status.textContent = usb ? "USB отключён" : "Нет связи";
+  if (current?.hub) {
+    document.querySelector("#jump").textContent = "Лампы";
+    document.querySelector("#fleet-title").textContent = "Нет связи с хабом";
+    document.querySelector("#fleet-list").hidden = true;
+  }
+  current = null;
+  painted = "";
+  drawMatrix("off", 16);
+  effectLabel.textContent = "—";
+  count.hidden = true;
+  for (const button of buttons) button.setAttribute("aria-pressed", "false");
   if (usb) {
-    current = null;
-    effectLabel.textContent = "—";
-    count.hidden = true;
-    drawing.clearRect(0, 0, 100, 100);
     notice.textContent = message || "Подключите XIAO кабелем USB.";
-    for (const button of buttons) button.setAttribute("aria-pressed", "false");
   }
 }
 
@@ -460,170 +656,162 @@ async function poll() {
   }
 }
 
-async function send(command) {
-  if (pending) return;
-  pending = true;
+// Serialize edits so a slow response cannot undo a newer choice or a poll.
+let queue = Promise.resolve();
+function change(path, method, body, errorBox = notice) {
   generation++;
-  notice.textContent = "";
-  try {
-    const response = await request("/api/command", {method:"POST", headers:{"X-Lamp-Panel":"1"}, body:command});
-    if (response.ok) {
-      setState(await response.json());
-    } else {
-      notice.textContent = usb ? await response.text() : "Лампа отклонила команду. Проверьте настройки и попробуйте ещё раз.";
-    }
-  } catch {
-    markOffline();
-    notice.textContent = usb ? "Проверьте USB-подключение к Mac." : "Подключитесь к Wi‑Fi лампы и повторите команду.";
-  } finally {
-    pending = false;
-  }
-}
-
-let fleetSignature = "";
-const fleetBox = document.querySelector("#fleet");
-const fleetTitle = document.querySelector("#fleet-title");
-const fleetList = document.querySelector("#fleet-list");
-const lanUrl = document.querySelector("#lan-url");
-
-function renderFleet(state) {
-  if (!state.hub || usb) { fleetBox.hidden = true; return; }
-  fleetBox.hidden = false;
-  const list = Array.isArray(state.lamps) ? state.lamps : [];
-  fleetTitle.textContent = list.length ? "Лампы (" + state.online + "/" + list.length + ")" : "Лампы";
-  lanUrl.textContent = state.lanUrl ? "Пульт в сети: " + state.lanUrl : "";
-  const sig = JSON.stringify([state.brightness, list]);
-  if (sig === fleetSignature) return;
-  fleetSignature = sig;
-  fleetList.textContent = "";
-  if (!list.length) {
-    const empty = document.createElement("p");
-    empty.className = "lan-url";
-    empty.textContent = "Пока нет привязанных ламп. Подключите XIAO по USB и откройте «Добавить лампу».";
-    fleetList.append(empty);
-    return;
-  }
-  for (const lamp of list) {
-    const row = document.createElement("div");
-    row.className = "lamp-row";
-    const slot = document.createElement("div");
-    slot.className = "lamp-slot";
-    slot.textContent = String(lamp.slot).padStart(2, "0");
-    const meta = document.createElement("div");
-    meta.className = "lamp-meta";
-    const title = document.createElement("div");
-    title.className = "lamp-name";
-    const dot = document.createElement("span");
-    dot.className = "dot" + (lamp.online ? " on" : "");
-    title.append(dot, document.createTextNode(lamp.name));
-    const sub = document.createElement("div");
-    sub.className = "lamp-sub";
-    const bits = [
-      lamp.online ? (lamp.finding ? "подсвечена" : lamp.applied ? "✓ сцена" : "синхр…") : "не в сети",
-      lamp.matrix + "×" + lamp.matrix,
-      lamp.firmware ? "v" + lamp.firmware : null,
-      lamp.updateState && lamp.updateState !== "idle" ? "OTA: " + lamp.updateState : null,
-      lamp.id.slice(-4)
-    ].filter(Boolean);
-    sub.textContent = bits.join(" · ");
-    const brightnessRow = document.createElement("div");
-    brightnessRow.className = "lamp-brightness";
-    const lampBrightness = document.createElement("input");
-    lampBrightness.type = "number";
-    lampBrightness.min = "1";
-    lampBrightness.max = "100";
-    lampBrightness.step = "1";
-    lampBrightness.value = brightnessPercent(lamp.brightness ?? state.brightness ?? 64);
-    lampBrightness.title = "Яркость именно этой лампы";
-    lampBrightness.setAttribute("aria-label", "Яркость " + lamp.name);
-    const lampBrightnessValue = document.createElement("output");
-    const showLampBrightness = () => {
-      lampBrightnessValue.value = lampBrightness.value + "%";
-    };
-    showLampBrightness();
-    lampBrightness.addEventListener("input", showLampBrightness);
-    lampBrightness.addEventListener("change", () => {
-      lampAction("/api/lamps/" + lamp.id, "POST", {brightness: brightnessLevel(lampBrightness.value)});
-    });
-    const commonBrightness = document.createElement("button");
-    commonBrightness.type = "button";
-    commonBrightness.textContent = "Общая";
-    commonBrightness.title = "Использовать общую яркость хаба";
-    commonBrightness.disabled = lamp.brightness === null;
-    commonBrightness.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {brightness: null});
-    brightnessRow.append(lampBrightness, lampBrightnessValue, commonBrightness);
-    meta.append(title, sub, brightnessRow);
-    const actions = document.createElement("div");
-    actions.className = "lamp-actions";
-    const findBtn = document.createElement("button");
-    findBtn.type = "button";
-    findBtn.textContent = lamp.finding ? "Стоп" : "Найти";
-    findBtn.disabled = !lamp.online;
-    if (lamp.finding) findBtn.className = "finding";
-    findBtn.onclick = () => lampAction("/api/lamps/" + lamp.id + "/find", "POST");
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.textContent = "✎";
-    editBtn.title = "Имя и номер позиции";
-    editBtn.onclick = () => editLamp(lamp);
-    const rotateBtn = document.createElement("button");
-    rotateBtn.type = "button";
-    rotateBtn.textContent = "↻ " + (lamp.rotation || 0) + "°";
-    rotateBtn.title = "Повернуть изображение на 90°";
-    rotateBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {rotation: ((lamp.rotation || 0) + 90) % 360});
-    const mirrorBtn = document.createElement("button");
-    mirrorBtn.type = "button";
-    mirrorBtn.textContent = "⇋";
-    mirrorBtn.title = "Отразить изображение";
-    if (lamp.mirror) mirrorBtn.className = "finding";
-    mirrorBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {mirror: !lamp.mirror});
-    const sizeBtn = document.createElement("button");
-    sizeBtn.type = "button";
-    sizeBtn.textContent = lamp.matrix + "×" + lamp.matrix;
-    sizeBtn.title = "Переключить размер матрицы 8×8 / 16×16";
-    sizeBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "POST", {matrix: lamp.matrix === 8 ? 16 : 8});
-    actions.append(findBtn, sizeBtn, rotateBtn, mirrorBtn, editBtn);
-    if (!lamp.online) {
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.textContent = "×";
-      delBtn.title = "Убрать из списка";
-      delBtn.onclick = () => lampAction("/api/lamps/" + lamp.id, "DELETE");
-      actions.append(delBtn);
-    }
-    row.append(slot, meta, actions);
-    fleetList.append(row);
-  }
-}
-
-async function lampAction(path, method, body) {
-  notice.textContent = "";
-  try {
-    const response = await request(path, {
-      method,
-      headers: {"X-Lamp-Panel": "1", ...(body ? {"Content-Type": "application/json"} : {})},
-      body: body ? JSON.stringify(body) : undefined
-    });
-    if (response.ok) {
+  pending++;
+  const task = queue.then(async () => {
+    errorBox.textContent = "";
+    errorBox.hidden = false;
+    const json = typeof body === "object";
+    try {
+      const response = await request(path, {
+        method, headers: {"X-Lamp-Panel": "1", ...(json ? {"Content-Type": "application/json"} : {})},
+        body: json ? JSON.stringify(body) : body
+      });
+      if (!response.ok) {
+        errorBox.textContent = await response.text() || "Не удалось применить изменения.";
+        return false;
+      }
       const data = await response.json();
       setState(data.status || data);
-    } else {
-      notice.textContent = await response.text();
+      return true;
+    } catch {
+      markOffline();
+      errorBox.textContent = usb ? "Проверьте USB-подключение." : "Проверьте соединение и повторите команду.";
+      return false;
+    } finally {
+      pending--;
     }
-  } catch {
-    notice.textContent = "Нет связи с хабом.";
-  }
+  });
+  queue = task;
+  return task;
 }
+
+function send(command) {
+  return change("/api/command", "POST", command);
+}
+
+const fleetBox = document.querySelector("#fleet");
+const fleetList = document.querySelector("#fleet-list");
+const jump = document.querySelector("#jump");
+const optionsDialog = document.querySelector("#options");
+const editor = document.querySelector("#editor");
+const editorError = document.querySelector("#editor-error");
+const remove = document.querySelector("#remove");
+const updates = {
+  queued: "Ожидает обновления", transferring: "Обновляется", unconfirmed: "Нет подтверждения",
+  failed: "Ошибка обновления", rejected: "Обновление отклонено"
+};
+let editing;
 
 function editLamp(lamp) {
-  const nextSlot = prompt("Номер позиции в зале (1–10):", String(lamp.slot));
-  if (nextSlot === null) return;
-  const nextName = prompt("Название лампы:", lamp.name);
-  if (nextName === null) return;
-  lampAction("/api/lamps/" + lamp.id, "POST", {slot: Number(nextSlot), name: nextName});
+  editing = lamp;
+  const fields = editor.elements;
+  fields.lampName.value = lamp.name;
+  fields.slot.value = lamp.slot;
+  fields.matrix.value = lamp.matrix;
+  fields.rotation.value = lamp.rotation;
+  fields.mirror.checked = lamp.mirror;
+  remove.hidden = lamp.online;
+  editorError.hidden = true;
+  document.querySelector("#identity").textContent = [lamp.id, lamp.firmware && "Версия " + lamp.firmware,
+    !lamp.firmware && lamp.targetFirmware && lamp.updateState === "installed" && "Установлена v" + lamp.targetFirmware,
+    updates[lamp.updateState]].filter(Boolean).join(" · ");
+  optionsDialog.showModal();
 }
 
-for (const button of buttons) button.addEventListener("click", () => send(button.dataset.command));
+editor.onsubmit = async event => {
+  event.preventDefault();
+  const fields = editor.elements;
+  const patch = {};
+  // Leave automatic matrix detection and automatic slot names intact unless edited.
+  if (fields.lampName.value.trim() !== editing.name) patch.name = fields.lampName.value.trim();
+  for (const key of ["slot", "matrix", "rotation"]) {
+    if (+fields[key].value !== editing[key]) patch[key] = +fields[key].value;
+  }
+  if (fields.mirror.checked !== editing.mirror) patch.mirror = fields.mirror.checked;
+  if (!Object.keys(patch).length || await change("/api/lamps/" + editing.id, "POST", patch, editorError)) {
+    optionsDialog.close();
+  }
+};
+remove.onclick = async () => {
+  if (confirm("Удалить «" + editing.name + "» из списка ламп?") &&
+      await change("/api/lamps/" + editing.id, "DELETE", undefined, editorError)) optionsDialog.close();
+};
+
+function createRow(id) {
+  const row = document.querySelector("#lamp-template").content.firstElementChild.cloneNode(true);
+  const path = "/api/lamps/" + id;
+  row.dataset.id = id;
+  const input = row.querySelector("input");
+  input.onchange = () => {
+    if (input.validity.valid) change(path, "POST", {brightness: brightnessLevel(input.value)});
+    else input.value = input.defaultValue;
+  };
+  row.querySelector(".common").onclick = () => change(path, "POST", {brightness: null});
+  row.querySelector(".find").onclick = () => change(path + "/find", "POST");
+  row.querySelector(".edit").onclick = () => editLamp(current.lamps.find(lamp => lamp.id === id));
+  return row;
+}
+
+function renderFleet(state) {
+  jump.hidden = fleetBox.hidden = !state.hub || usb;
+  if (fleetBox.hidden) return;
+  fleetList.hidden = false;
+  const list = state.lamps || [];
+  const applied = list.filter(lamp => lamp.online && lamp.applied && !lamp.finding).length;
+  jump.textContent = "Лампы " + state.online + "/" + list.length;
+  document.querySelector("#fleet-title").textContent = state.online + " из " + list.length + " в сети" +
+    (state.online ? " · Сцену приняли " + applied : "");
+  document.querySelector("#lan-url").textContent = state.lanUrl || "";
+  if (!list.length) {
+    if (fleetList.querySelector("p")) return;
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Для подключения первой лампы соедините плату с хабом по USB.";
+    fleetList.replaceChildren(empty);
+    return;
+  }
+  // Keep the same input nodes (and the user's cursor) through status refreshes.
+  const rows = new Map([...fleetList.children].map(row => [row.dataset.id, row]));
+  for (const [index, lamp] of list.entries()) {
+    const row = rows.get(lamp.id) || createRow(lamp.id);
+    rows.delete(lamp.id);
+    if (fleetList.children[index] !== row) fleetList.insertBefore(row, fleetList.children[index] || null);
+    const name = row.querySelector(".lamp-name");
+    if (name.textContent !== lamp.name) name.textContent = lamp.name;
+    name.dataset.online = lamp.online;
+    const statusText = !lamp.online ? "Не в сети" : lamp.finding ? "Поиск" : lamp.applied ? "Сцена принята" : "Синхронизация…";
+    row.querySelector(".lamp-sub").textContent = [
+      lamp.name !== "Лампа " + String(lamp.slot).padStart(2, "0") && "№ " + lamp.slot,
+      statusText, lamp.matrix + "×" + lamp.matrix, lamp.rotation && lamp.rotation + "°",
+      lamp.mirror && "Отражение", lamp.firmware && "v" + lamp.firmware, updates[lamp.updateState]
+    ].filter(Boolean).join(" · ");
+    const input = row.querySelector("input");
+    input.setAttribute("aria-label", "Яркость в процентах, " + lamp.name);
+    input.defaultValue = brightnessPercent(lamp.brightness ?? state.brightness ?? 64);
+    if (document.activeElement !== input) input.value = input.defaultValue;
+    const common = row.querySelector(".common");
+    common.disabled = lamp.brightness == null;
+    common.textContent = common.disabled ? "Общая" : "Сбросить";
+    common.setAttribute("aria-label", "Вернуть общую яркость, " + lamp.name);
+    const find = row.querySelector(".find");
+    find.disabled = !lamp.online;
+    find.textContent = lamp.finding ? "Стоп" : "Найти";
+    find.setAttribute("aria-pressed", lamp.finding);
+    find.setAttribute("aria-label", find.textContent + ", " + lamp.name);
+    row.querySelector(".edit").setAttribute("aria-label", "Настройки, " + lamp.name);
+    if (optionsDialog.open && lamp.id === editing.id) remove.hidden = lamp.online;
+  }
+  for (const row of rows.values()) row.remove();
+}
+
+for (const button of buttons) button.addEventListener("click", () => {
+  if (bank.open) bank.close();
+  send(button.dataset.command);
+});
 for (const preset of document.querySelectorAll("[data-timer]")) {
   preset.addEventListener("click", () => {
     const sec = Number(preset.dataset.timer);
@@ -631,10 +819,15 @@ for (const preset of document.querySelectorAll("[data-timer]")) {
     send("timer " + sec);
   });
 }
-brightness.addEventListener("input", () => {
-  brightnessValue.value = brightness.value + "%";
-});
-brightness.addEventListener("change", () => send("brightness " + brightnessLevel(brightness.value)));
+level.oninput = () => { brightness.value = level.value; paintLevel(); };
+level.onchange = () => send("brightness " + brightnessLevel(level.value));
+brightness.oninput = () => {
+  if (brightness.validity.valid) { level.value = brightness.value; paintLevel(); }
+};
+brightness.onchange = () => {
+  if (brightness.validity.valid) send("brightness " + brightnessLevel(brightness.value));
+  else { level.value = brightness.value = brightnessPercent(current?.brightness ?? 64); paintLevel(); }
+};
 document.querySelector("#timer").addEventListener("submit", (event) => {
   event.preventDefault();
   const seconds = Math.round(document.querySelector("#minutes").valueAsNumber * 60);
@@ -642,8 +835,9 @@ document.querySelector("#timer").addEventListener("submit", (event) => {
 });
 drawMatrix("off", 16);
 poll();
+document.addEventListener("visibilitychange", poll);
 setInterval(poll, usb ? 400 : 800);
-setInterval(updateClock, 200);
+setInterval(updateClock, 100);
 </script>
 </body>
 </html>
