@@ -237,7 +237,8 @@ void checkInterludeAndPerlin(lamp::MatrixSize size) {
     const lamp::Scene interlude{Effect::Interlude, 0, lamp::kDefaultTimerMs, 1723};
     lamp::renderScene(interlude, 100, size, frame);
     lamp::renderScene(interlude, 800, size, reference);
-    assert(sum(frame, &lamp::Rgb::r) > 0 && !sameFrame(frame, reference));
+    assert(sum(frame, &lamp::Rgb::b) > 0 && sum(frame, &lamp::Rgb::r) == 0);
+    assert(!sameFrame(frame, reference));
     lamp::renderScene(interlude, lamp::kInterludeLoopMs * 5 + 100, size, frame);
     lamp::renderScene(interlude, 100, size, reference);
     assert(sameFrame(frame, reference));

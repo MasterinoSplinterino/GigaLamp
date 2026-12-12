@@ -146,8 +146,8 @@ struct ThemeSpec {
 };
 
 constexpr ThemeSpec kThemes[]{
-    // Blue (brand blue & sky cyan)
-    {{2, 8, 36}, {6, 36, 178}, {0, 114, 255}, {22, 206, 255}, {185, 244, 255}, {36, 214, 255}, false},
+    // Keep blue saturated even when only one or two PWM steps are available.
+    {{0, 0, 24}, {0, 0, 132}, {0, 18, 211}, {0, 52, 255}, {0, 80, 255}, {0, 69, 244}, false},
     // Cyan (ocean teal & ice mint)
     {{1, 16, 28}, {0, 74, 128}, {0, 185, 210}, {48, 242, 215}, {198, 255, 245}, {0, 130, 255}, false},
     // Violet (indigo & neon lilac)
@@ -166,7 +166,7 @@ constexpr ThemeSpec kThemes[]{
 
 constexpr Palette kAurora{{{1, 0, 16}, {42, 0, 175}, {0, 225, 209}, {210, 255, 164}}};
 constexpr Palette kLava{{{2, 0, 0}, {135, 6, 0}, {245, 78, 0}, {255, 215, 58}}};
-constexpr Palette kVortex{{{14, 4, 42}, {152, 22, 238}, {0, 215, 255}, {235, 248, 255}}};
+constexpr Palette kVortex{{{0, 0, 0}, {152, 22, 238}, {0, 215, 255}, {235, 248, 255}}};
 constexpr uint32_t kRedTransitionStartMs = 38'000;
 constexpr uint32_t kVioletMidMs = 34'000;
 constexpr uint32_t kRedStartsMs = 30'000;
@@ -743,7 +743,7 @@ void renderVortex(const ThemeSpec& theme, uint64_t elapsedMs, uint32_t seed, uns
     constexpr uint32_t kLoopMs = 8'000;
     const Palette palette = theme.rainbow
         ? kVortex
-        : Palette{theme.dark, theme.low, theme.bright, theme.hot};
+        : Palette{Rgb{}, theme.low, theme.bright, theme.hot};
     const unsigned strands = side == kMaxSide ? 2 : 1;
     const int circle = static_cast<int>(side) * 256;
     const int halfWidth = side == kMaxSide ? 640 : 440;
@@ -837,7 +837,7 @@ void renderBank(Effect effect, const ThemeSpec& theme, uint64_t elapsedMs, uint3
             case Effect::Helix: {
                 const uint8_t twist = u + v + orbit;
                 const int ridge = std::max(0, (int(wave(twist * 2)) - 92) * 255 / 163);
-                pixel = mix(theme.dark, themeCycle(theme, twist + 48), ridge);
+                pixel = mix({}, themeCycle(theme, twist + 48), ridge);
                 break;
             }
             default: break;

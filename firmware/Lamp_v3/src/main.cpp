@@ -36,6 +36,9 @@ constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
 lamp::BrightnessLimiter limiter{CONFIG_LAMP_MAX_BRIGHTNESS, CONFIG_LAMP_LED_MA};
 std::atomic<unsigned> estimatedLedMa{0};
+// Last frame handed to the driver, packed as 0xRRGGBB or a nonuniform marker.
+std::atomic<uint32_t> uniformRgb{kMixedRgb};
+std::atomic<unsigned> litPixels{0};
 std::atomic<uint32_t> framesShown{0};
 constexpr char kHelp[] = "Commands: timer [seconds], countdown, interlude, perlin, gradient, color, solid, stripe, pulse, sparkler, siren, comets, rain, helix, confetti, particles, vortex, lava, off, palette [blue|cyan|violet|sunset|gold|red|emerald|rainbow|#rrggbb], matrix [8x8|16x16], brightness [1-255], frame, status, version, wifi, join <JSON>, help";
 constexpr char kSettingsNamespace[] = "lamp";
@@ -306,7 +309,8 @@ WebStatus getStatus() {
     StateLock lock;
     const auto now = clockMs();
     const auto visible = playback.visibleScene(now);
-    return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor, estimatedLedMa.load(), framesShown.load()};
+    return {visible.effect, matrixSize, playback.remainingMs(now), brightness, activeColor,
+            estimatedLedMa.load(), framesShown.load(), uniformRgb.load(), litPixels.load()};
 }
 
 void handleSerial(std::string_view command) {
@@ -397,10 +401,16 @@ void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize s
         ? limiter.prepareTest(lamp::testColor(scene.color), size, level)
         : limiter.prepare(frame, size, level);
     unsigned outputSum = 0;
+    uint32_t uniform = 0;
+    unsigned lit = 0;
     const uint8_t turn = orientation.load();
     for (std::size_t y = 0; y < side; ++y) {
         for (std::size_t x = 0; x < side; ++x) {
-            const auto pixel = scale.apply(frame[y * side + x], y * side + x);
+            const auto pixel = scale.apply(frame[y * side + x]);
+            const uint32_t rgb = (uint32_t(pixel.r) << 16) | (uint32_t(pixel.g) << 8) | pixel.b;
+            if (rgb) ++lit;
+            if (x == 0 && y == 0) uniform = rgb;
+            else if (rgb != uniform) uniform = kMixedRgb;
             outputSum += pixel.r + pixel.g + pixel.b;
             std::size_t px = turn & 4 ? side - 1 - x : x, py = y;
             switch (turn & 3) {
@@ -413,6 +423,8 @@ void showFrame(led_strip_handle_t matrix, const lamp::Frame& frame, MatrixSize s
     }
     ESP_ERROR_CHECK(led_strip_refresh(matrix));
     estimatedLedMa = (outputSum * lamp::kChannelMa + 254) / 255;
+    uniformRgb = uniform;
+    litPixels = lit;
     ++framesShown;
 }
 

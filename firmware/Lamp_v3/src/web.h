@@ -6,6 +6,8 @@
 
 #include "esp_err.h"
 
+constexpr uint32_t kMixedRgb = 0xffffffffu;
+
 struct WebStatus {
     lamp::Effect effect;
     lamp::MatrixSize matrixSize;
@@ -14,6 +16,8 @@ struct WebStatus {
     uint32_t color = lamp::kDefaultColor;
     unsigned ledEstimateMa = 0;
     uint32_t framesShown = 0;
+    uint32_t uniformRgb = kMixedRgb;
+    unsigned litPixels = 0;
 };
 
 struct WebControl {

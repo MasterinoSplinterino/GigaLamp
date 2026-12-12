@@ -12,32 +12,14 @@ namespace lamp {
 constexpr unsigned kChannelMa = 20;
 constexpr unsigned kScaleUnit = 255 * 256;
 
-// A fixed Bayer threshold per logical pixel. Sharing it across RGB keeps
-// equal channels equal and preserves their order, even at one PWM step.
-template<unsigned Side>
-constexpr auto makeThresholds() {
-    std::array<uint16_t, Side * Side> table{};
-    for (unsigned i = 0; i < table.size(); ++i) {
-        unsigned rank = 0;
-        for (unsigned bit = 1; bit < Side; bit <<= 1) {
-            const unsigned x = !!((i % Side) & bit), y = !!((i / Side) & bit);
-            rank = 4 * rank + 2 * (x ^ y) + y;
-        }
-        table[i] = (2 * rank + 1) * kScaleUnit / (2 * Side * Side);
-    }
-    return table;
-}
-inline constexpr auto thresholds8 = makeThresholds<8>();
-inline constexpr auto thresholds16 = makeThresholds<16>();
-
+// A wash must stay uniform even at the lowest PWM levels. Round every
+// instance of the same colour identically, independent of position and time.
 struct PixelScale {
     unsigned gain;
-    const uint16_t* thresholds;
 
-    Rgb apply(Rgb pixel, unsigned index) const {
-        const unsigned bias = thresholds ? thresholds[index] : kScaleUnit / 2;
-        const auto channel = [this, bias](unsigned value) {
-            return static_cast<uint8_t>((value * gain + bias) / kScaleUnit);
+    Rgb apply(Rgb pixel) const {
+        const auto channel = [this](unsigned value) {
+            return static_cast<uint8_t>((value * gain + kScaleUnit / 2) / kScaleUnit);
         };
         return {channel(pixel.r), channel(pixel.g), channel(pixel.b)};
     }
@@ -50,22 +32,21 @@ public:
           budget(ledMa * 255 / kChannelMa) {}
 
     // Both diagnostic patterns use the same per-pixel value, calculated as
-    // if the entire matrix were lit. No Bayer pattern, fading or peak history.
+    // if the entire matrix were lit. No fading or peak history.
     PixelScale prepareTest(Rgb color, MatrixSize size, uint8_t requested) {
         const unsigned count = sideLength(size) * sideLength(size);
         const unsigned brightest = std::max({color.r, color.g, color.b});
         peak = 0;
         level = 0;
-        if (!brightest || !requested) return {0, nullptr};
-        const unsigned minimum = (kScaleUnit / 2 + brightest - 1) / brightest;
+        if (!brightest || !requested) return {0};
         unsigned lo = 0, hi = maximumGain + 1;
         while (hi - lo > 1) {
             const unsigned mid = (lo + hi) / 2;
-            const auto p = PixelScale{mid, nullptr}.apply(color, 0);
+            const auto p = PixelScale{mid}.apply(color);
             if (count * (p.r + p.g + p.b) <= budget) lo = mid;
             else hi = mid;
         }
-        return {std::min(lo, std::max(minimum, lo * requested / 255)), nullptr};
+        return {mapLevel(lo, requested, brightest)};
     }
 
     PixelScale prepare(const Frame& frame, MatrixSize size, uint8_t requested) {
@@ -87,19 +68,18 @@ public:
         constexpr unsigned step = 8;
         if (requested > level) level = std::min<unsigned>(requested, level + step);
         else level -= std::min<unsigned>(step, level - requested);
-        PixelScale scale{fullScale * level / 255,
-                         size == MatrixSize::Side8 ? thresholds8.data() : thresholds16.data()};
-        // The sum of the biases is at most half a step per channel. When
-        // close to the limit check actual quantized output, not just gain.
+        PixelScale scale{mapLevel(fullScale, level, 255)};
+        // Nearest rounding can add up to half a step on each RGB channel.
+        // Skip the exact check only if the entire rounding margin fits.
         const unsigned margin = 3 * count / 2;
         if (budget >= margin && uint64_t(sum) * scale.gain <= uint64_t(budget - margin) * kScaleUnit) {
             return scale;
         }
         const auto fits = [&](unsigned gain) {
-            const PixelScale candidate{gain, scale.thresholds};
+            const PixelScale candidate{gain};
             unsigned total = 0;
             for (unsigned i = 0; i < count; ++i) {
-                const auto p = candidate.apply(frame[i], i);
+                const auto p = candidate.apply(frame[i]);
                 total += p.r + p.g + p.b;
             }
             return total <= budget;
@@ -117,6 +97,14 @@ public:
     }
 
 private:
+    // Reserve the first PWM step at the bottom of the slider instead of
+    // clipping a long range of low settings to that same step.
+    static unsigned mapLevel(unsigned limit, unsigned value, unsigned brightest) {
+        if (!value) return 0;
+        const unsigned first = std::min(limit, (kScaleUnit + brightest / 2) / brightest);
+        return first + (limit - first) * (value - 1) / 254;
+    }
+
     const unsigned maximumGain;
     const unsigned budget;
     unsigned peak = 0;

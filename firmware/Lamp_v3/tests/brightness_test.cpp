@@ -12,7 +12,7 @@ constexpr unsigned kLimit = 128;
 unsigned output(const Frame& frame, MatrixSize size, PixelScale scale) {
     unsigned total = 0;
     for (unsigned i = 0; i < sideLength(size) * sideLength(size); ++i) {
-        const auto p = scale.apply(frame[i], i);
+        const auto p = scale.apply(frame[i]);
         assert(p.r <= kLimit && p.g <= kLimit && p.b <= kLimit);
         assert(p.r <= frame[i].r && p.g <= frame[i].g && p.b <= frame[i].b);
         total += p.r + p.g + p.b;
@@ -32,12 +32,15 @@ void checkSteps(MatrixSize size) {
         const unsigned target = (percent * 255 + 50) / 100;
         const auto a = output(white, size, dense.prepare(white, size, target));
         const auto b = output(single, size, sparse.prepare(single, size, target));
-        assert(a > previousDense && b > previousSparse);
+        // Full white advances only in whole-matrix steps under the USB budget.
+        assert(a >= previousDense && a > 0 && b > previousSparse);
+        assert(a % (3 * sideLength(size) * sideLength(size)) == 0);
         previousDense = a;
         previousSparse = b;
     }
     assert(previousSparse == kLimit);
-    assert(previousDense * kChannelMa >= (kBudgetMa - 1) * 255);
+    const unsigned whiteStep = 3 * sideLength(size) * sideLength(size);
+    assert((previousDense + whiteStep) * kChannelMa > kBudgetMa * 255);
 
     // Even the first all-white frame after a small, bright highlight is limited.
     assert(output(white, size, sparse.prepare(white, size, 255)) == previousDense);
@@ -49,16 +52,16 @@ void checkSteps(MatrixSize size) {
     unsigned previous = 0;
     for (unsigned i = 0; i < 32; ++i) {
         const auto now = output(white, size, boot.prepare(white, size, 255));
-        assert(now > previous && now - previous <= 84);
+        assert(now >= previous && now - previous <= whiteStep);
         previous = now;
     }
     assert(previous == previousDense);
     for (unsigned i = 0; i < 32; ++i) {
         const auto now = output(white, size, boot.prepare(white, size, 1));
-        assert(now < previous);
+        assert(now <= previous);
         previous = now;
     }
-    assert(previous > 0);
+    assert(previous == whiteStep && previous < previousDense);
 
     if (size == MatrixSize::Side8) {
         for (unsigned i = 64; i < single.size(); ++i) single[i] = {255, 255, 255};
@@ -80,7 +83,7 @@ void checkLowLight(MatrixSize size) {
             const auto scale = limiter.prepare(frame, size, (percent * 255 + 50) / 100);
             output(frame, size, scale);
             for (unsigned i = 0; i < count; ++i) {
-                const auto p = scale.apply(frame[i], i);
+                const auto p = scale.apply(frame[i]);
                 // Gold must not turn a single LED pure green or blue.
                 assert(p.r >= p.g && p.g >= p.b);
                 const auto last = previous[i];
@@ -90,6 +93,82 @@ void checkLowLight(MatrixSize size) {
         }
         // At 30 fps a slowly evolving wash should leave most LEDs steady.
         assert(changes * 10 < 270 * count);
+    }
+}
+
+void checkBlue(MatrixSize size) {
+    const unsigned count = sideLength(size) * sideLength(size);
+    const auto blue = testColor(uint32_t(ColorTheme::Blue));
+    BrightnessLimiter fill(kLimit, kBudgetMa);
+    auto step = [&](unsigned percent) {
+        return fill.prepareTest(blue, size, (percent * 255 + 50) / 100).apply(blue).b;
+    };
+    assert(step(0) == 0 && step(5) < step(13) && step(13) < step(25));
+    unsigned previous = 0;
+    for (unsigned percent = 1; percent <= 100; ++percent) {
+        const unsigned b = step(percent);
+        assert(b >= previous && b * count * kChannelMa <= kBudgetMa * 255);
+        previous = b;
+    }
+    assert((previous + 1) * count * kChannelMa > kBudgetMa * 255);
+    for (auto effect : {Effect::ColorCycle, Effect::Gradient, Effect::Perlin, Effect::Vortex}) {
+        for (unsigned percent : {5, 10, 13, 21, 25, 50, 100}) {
+            BrightnessLimiter limiter(kLimit, kBudgetMa);
+            Frame frame{};
+            Rgb last{};
+            bool changed = false;
+            for (unsigned t = 0; t < 480; ++t) {
+                renderScene({effect, 0, 0, 1723, uint32_t(ColorTheme::Blue)}, t * 1000 / 30, size, frame);
+                const auto scale = limiter.prepare(frame, size, (percent * 255 + 50) / 100);
+                output(frame, size, scale);
+                const auto first = scale.apply(frame[0]);
+                for (unsigned i = 0; i < count; ++i) {
+                    const auto p = scale.apply(frame[i]);
+                    assert(p.r == 0 && (p.b ? p.b > p.g : !p.g));
+                    if (effect == Effect::ColorCycle) {
+                        assert(p.b && p.g == first.g && p.b == first.b);
+                    }
+                }
+                if (t > 240 && (first.b != last.b || first.g != last.g)) changed = true;
+                last = first;
+            }
+            if (effect == Effect::ColorCycle && percent >= 10) assert(changed);
+        }
+    }
+}
+
+void checkDarkGaps(MatrixSize size) {
+    const unsigned side = sideLength(size);
+    for (auto color : {kDefaultColor, uint32_t(ColorTheme::Rainbow), customColor(150, 45, 80)}) {
+        for (auto effect : {Effect::Vortex, Effect::Helix}) {
+            BrightnessLimiter limiter(kLimit, kBudgetMa);
+            Frame frame{};
+            // Start with a lit frame to catch pixels left behind on a mode switch.
+            frame.fill({255, 255, 255});
+            bool wasOff[kMaxPixelCount]{};
+            bool wasOn[kMaxPixelCount]{};
+            for (unsigned ms = 0; ms < loopDurationMs(effect); ms += 33) {
+                renderScene({effect, 0, 0, 1723, color}, ms, size, frame);
+                const auto scale = limiter.prepare(frame, size, 255);
+                output(frame, size, scale);
+                for (unsigned y = 0; y < side; ++y) {
+                    unsigned dark = 0;
+                    for (unsigned x = 0; x < side; ++x) {
+                        const unsigned i = y * side + x;
+                        const auto raw = frame[i];
+                        const auto p = scale.apply(raw);
+                        if (!raw.r && !raw.g && !raw.b) {
+                            assert(!p.r && !p.g && !p.b);
+                            wasOff[i] = true;
+                            ++dark;
+                        }
+                        if (p.r || p.g || p.b) wasOn[i] = true;
+                    }
+                    assert(dark >= side / 4 && dark < side);
+                }
+            }
+            for (unsigned i = 0; i < side * side; ++i) assert(wasOff[i] && wasOn[i]);
+        }
     }
 }
 
@@ -105,7 +184,7 @@ void checkColorTests(MatrixSize size) {
             const auto rgb = testColor(color);
             for (unsigned level : {1, 13, 54, 255}) {
                 const auto scale = limiter.prepareTest(rgb, size, level);
-                const auto ref = scale.apply(rgb, 0);
+                const auto ref = scale.apply(rgb);
                 if (level && (rgb.r || rgb.g || rgb.b)) assert(ref.r || ref.g || ref.b);
                 if (color == uint32_t(ColorTheme::Red)) assert(ref.r && !ref.g && !ref.b);
                 if (color == uint32_t(ColorTheme::Blue)) assert(!ref.r && !ref.g && ref.b);
@@ -115,7 +194,7 @@ void checkColorTests(MatrixSize size) {
                     for (unsigned i = 0; i < side * side; ++i) {
                         const bool on = effect == Effect::Solid || i % side == (ms % 3200) * side / 3200;
                         const auto expected = on ? ref : Rgb{};
-                        const auto p = scale.apply(frame[i], i);
+                        const auto p = scale.apply(frame[i]);
                         assert(p.r == expected.r && p.g == expected.g && p.b == expected.b);
                     }
                     output(frame, size, scale);
@@ -152,6 +231,8 @@ int main() {
     for (auto size : {lamp::MatrixSize::Side8, lamp::MatrixSize::Side16}) {
         checkSteps(size);
         checkLowLight(size);
+        checkBlue(size);
+        checkDarkGaps(size);
         checkColorTests(size);
         checkScenes(size);
     }
