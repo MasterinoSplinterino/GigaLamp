@@ -46,13 +46,15 @@ inline constexpr auto transitionOrder16 = transitionOrder<16>();
 
 class BrightnessLimiter {
 public:
-    constexpr BrightnessLimiter(uint8_t maximum, unsigned ledMa)
+    constexpr BrightnessLimiter(uint8_t maximum, unsigned ledMa, uint8_t initial = 64)
         : maximumGain(maximum * 256u),
-          budget(ledMa * 255 / kChannelMa) {}
+          budget(ledMa * 255 / kChannelMa),
+          level(ledMa ? 0 : std::min(initial, maximum)) {}
 
     // Both diagnostic patterns use the same per-pixel value, calculated as
     // if the entire matrix were lit. No fading or peak history.
     PixelScale prepareTest(Rgb color, MatrixSize size, uint8_t requested) {
+        if (!budget) return channelScale(requested);
         const unsigned count = sideLength(size) * sideLength(size);
         const unsigned brightest = std::max({color.r, color.g, color.b});
         peak = 0;
@@ -69,6 +71,7 @@ public:
     }
 
     PixelScale prepare(const Frame& frame, MatrixSize size, uint8_t requested) {
+        if (!budget) return channelScale(requested);
         const unsigned count = sideLength(size) * sideLength(size);
         unsigned sum = 0;
         for (unsigned i = 0; i < count; ++i) sum += frame[i].r + frame[i].g + frame[i].b;
@@ -206,6 +209,16 @@ public:
     }
 
 private:
+    // v11: ramp the capped slider value, independent of the number of lit LEDs.
+    // A gain of level * 256 rounds each channel as (channel * level + 127) / 255.
+    PixelScale channelScale(uint8_t requested) {
+        constexpr unsigned step = 4;
+        const unsigned target = std::min<unsigned>(requested, maximumGain / 256);
+        if (target > level) level += std::min(step, target - level);
+        else level -= std::min(step, level - target);
+        return {level * 256};
+    }
+
     // Reserve the first PWM step at the bottom of the slider instead of
     // clipping a long range of low settings to that same step.
     static unsigned mapLevel(unsigned limit, unsigned value, unsigned brightest) {
@@ -217,7 +230,7 @@ private:
     const unsigned maximumGain;
     const unsigned budget;
     unsigned peak = 0;
-    unsigned level = 0;
+    unsigned level;
 };
 
 }  // namespace lamp

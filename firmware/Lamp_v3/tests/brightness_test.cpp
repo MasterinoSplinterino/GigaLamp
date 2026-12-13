@@ -10,6 +10,44 @@ using namespace lamp;
 constexpr unsigned kBudgetMa = 200;
 constexpr unsigned kLimit = 128;
 
+void checkV11Scale(MatrixSize size) {
+    Frame white, one{};
+    white.fill({255, 255, 255});
+    one[0] = {255, 0, 0};
+    BrightnessLimiter dense(kLimit, 0), sparse(kLimit, 0), pattern(kLimit, 0);
+    auto verify = [&](unsigned target, unsigned expected) {
+        const auto scale = dense.prepare(white, size, target);
+        assert(scale.gain == sparse.prepare(one, size, target).gain);
+        assert(scale.gain == pattern.prepareTest(white[0], size, target).gain);
+        for (unsigned c = 0; c <= 255; ++c) {
+            const auto v = static_cast<uint8_t>(c);
+            const auto p = scale.apply({v, v, v});
+            assert(p.r == (c * expected + 127) / 255 && p.g == p.r && p.b == p.r);
+        }
+    };
+    // v11 starts at 64 and moves by at most four codes per frame.
+    for (unsigned n = 1; n <= 16; ++n) verify(255, 64 + 4 * n);
+    for (unsigned n = 1; n <= 32; ++n) verify(1, std::max(1u, 128 - 4 * n));
+    for (unsigned n = 1; n <= 255; ++n) verify(n, std::min(n, kLimit));
+
+    Frame frame{};
+    BrightnessLimiter smooth(kLimit, 0);
+    for (unsigned i = 0; i < 16; ++i) smooth.renderPulse(frame, size, 230, {{255, 0, 0}, 65536});
+    assert(frame[0].r == 128);
+    smooth.renderPulse(frame, size, 230, {{255, 0, 0}, 0});
+    assert(frame[0].r == 0);
+    for (auto effect : {Effect::Gradient, Effect::ColorCycle}) {
+        const Scene scene{effect, 0};
+        for (unsigned t = 0; t < 8000; t += 33) {
+            smooth.renderWash(frame, size, 230, scene, t);
+            for (unsigned i = 0; i < sideLength(size) * sideLength(size); ++i) {
+                const auto p = frame[i];
+                assert(std::max({p.r, p.g, p.b}) <= kLimit);
+            }
+        }
+    }
+}
+
 unsigned output(const Frame& frame, MatrixSize size, PixelScale scale) {
     unsigned total = 0;
     for (unsigned i = 0; i < sideLength(size) * sideLength(size); ++i) {
@@ -394,6 +432,7 @@ void checkScenes(MatrixSize size) {
 
 int main() {
     for (auto size : {lamp::MatrixSize::Side8, lamp::MatrixSize::Side16}) {
+        checkV11Scale(size);
         checkSteps(size);
         checkLowLight(size);
         checkBlue(size);

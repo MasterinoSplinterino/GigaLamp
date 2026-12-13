@@ -16,12 +16,13 @@ config LAMP_MAX_BRIGHTNESS
     default 128
 
 config LAMP_LED_MA
-    int "Estimated RGB current budget in mA (excludes idle and controller)"
-    range 1 15360
-    default 200
+    int "Estimated RGB current budget in mA (0 = v11 channel scaling)"
+    range 0 15360
+    default 0
     help
-        Test profile for limited power. Allow separately for pixel idle load
-        and the ESP32. Raise only after verifying the external supply.
+        Zero uses the v11 brightness curve with only the per-channel cap.
+        Use 200 for the v18 limited-power profile. Neither setting includes
+        pixel idle current or the ESP32. Check the power supply before use.
 
 config LAMP_WIFI_SSID
     string "Preconfigured Wi-Fi SSID (empty = USB pairing only)"

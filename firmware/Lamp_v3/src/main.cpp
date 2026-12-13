@@ -34,7 +34,7 @@ constexpr int64_t kFrameIntervalUs = 1'000'000 / 30;
 constexpr uint32_t kFireSeed = 1723;
 constexpr int kMaxTimerSeconds = 24 * 60 * 60;
 constexpr uint8_t kDefaultBrightness = CONFIG_LAMP_BRIGHTNESS;
-lamp::BrightnessLimiter limiter{CONFIG_LAMP_MAX_BRIGHTNESS, CONFIG_LAMP_LED_MA};
+lamp::BrightnessLimiter limiter{CONFIG_LAMP_MAX_BRIGHTNESS, CONFIG_LAMP_LED_MA, kDefaultBrightness};
 std::atomic<unsigned> estimatedLedMa{0};
 // Last frame handed to the driver, packed as 0xRRGGBB or a nonuniform marker.
 std::atomic<uint32_t> uniformRgb{kMixedRgb};
@@ -530,7 +530,7 @@ extern "C" void app_main() {
                 lamp::renderScene(scene, frameMs, size, frame);
                 const auto scale = lamp::isColorTest(scene.effect)
                     ? limiter.prepareTest(lamp::testColor(scene.color), size, frameBrightness)
-                    : limiter.prepare(frame, size, scene.effect == Effect::Off ? 0 : frameBrightness);
+                    : limiter.prepare(frame, size, CONFIG_LAMP_LED_MA && scene.effect == Effect::Off ? 0 : frameBrightness);
                 showFrame(matrix, frame, size, scale);
             }
             if (serialFrameRequested) {
